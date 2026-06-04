@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Transform JSON. input: filter (stdin JSON convention)
+read -r input
+printf "(jq %s — stub)\n" "$input"

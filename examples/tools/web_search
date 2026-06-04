@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Search the web. input: query
+read -r input
+printf "1. Idempotency keys for retries — stripe.com/docs/idempotency\n2. Cache invalidation patterns — martinfowler.com\n(query: %s)\n" "$input"

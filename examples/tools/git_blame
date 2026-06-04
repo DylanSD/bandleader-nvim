@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Blame a file. input: path
+read -r input
+printf "a1b2c3d (you 2h)  42  return cache.get(id)\n"

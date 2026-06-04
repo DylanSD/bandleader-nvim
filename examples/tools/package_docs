@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Docs for a library/symbol. input: name
+read -r input
+printf "%s — usage, params, examples (stub)\n" "$input"

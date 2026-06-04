@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Apply an edit/patch. input: path or diff
+read -r input
+printf "[stub] would apply edit to %s\n" "$input"

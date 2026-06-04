@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Delete a file. input: path
+read -r input
+printf "[stub] would delete %s\n" "$input"

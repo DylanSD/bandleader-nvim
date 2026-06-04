@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Show the directory tree. input: optional subdir
+read -r input
+printf "src/\n  loan/\n    LoanPoller.kt\n    BalanceCache.kt\ntest/\n  loan/LoanPollerTest.kt\n"

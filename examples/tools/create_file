@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Create a file. input: path
+read -r input
+printf "[stub] would create %s\n" "$input"

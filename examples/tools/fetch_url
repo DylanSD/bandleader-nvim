@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fetch + extract a page. input: url
+read -r input
+printf "[%s]\n(extracted text would appear here)\n" "$input"

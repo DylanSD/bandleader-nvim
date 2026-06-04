@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Current date/time.
+read -r input
+printf "2026-06-02 14:55 PDT\n"

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Raw HTTP GET. input: url
+read -r input
+printf "200 OK\n{\"ok\":true}\n"

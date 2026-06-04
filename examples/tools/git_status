@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Working tree status.
+read -r input
+printf " M src/loan/LoanPoller.kt\n M src/loan/BalanceCache.kt\n?? notes.md\n"

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Read a file's contents. input: the file path
+read -r path
+if [ -f "$path" ]; then cat "$path"; else echo "no such file: $path"; fi

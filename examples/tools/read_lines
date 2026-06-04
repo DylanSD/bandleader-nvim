@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Read a line range of a file. input: path:start-end
+read -r input
+printf "// %s\n40  fun pollBalance(id): Balance {\n41    if (retry)\n42      return cache.get(id)\n43  }\n" "$input"

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# List recently changed files on this branch.
+read -r input
+printf "LoanPoller.kt (2h ago)\nBalanceCache.kt (3h ago)\n"

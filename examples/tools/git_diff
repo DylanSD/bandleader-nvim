@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Diff vs main. input: optional path
+read -r input
+printf "diff --git a/LoanPoller.kt b/LoanPoller.kt\n@@\n- return cache.get(id)\n+ return if (fresh) fetch(id) else cache.get(id)\n"

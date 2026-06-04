@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Recent commits. input: optional range
+read -r input
+printf "a1b2c3d add retry to loan poll\ne4f5g6h cache balance responses\n"

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Find a symbol by name. input: symbol
+read -r input
+printf "%s  ->  src/loan/LoanPoller.kt:40 (fun)\n" "$input"

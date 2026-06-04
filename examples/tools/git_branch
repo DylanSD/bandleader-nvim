@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Current branch + tracking.
+read -r input
+printf "* yfuds_108_loan_issue  (ahead 2 of main)\n"

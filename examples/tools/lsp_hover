@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Type/signature for a symbol. input: symbol
+read -r input
+printf "%s: (id: String) -> Balance\n" "$input"

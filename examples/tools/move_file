@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Move/rename. input: src dst
+read -r input
+printf "[stub] would move %s\n" "$input"

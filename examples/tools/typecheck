@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Type-check. input: optional path
+read -r input
+printf "no type errors\n"

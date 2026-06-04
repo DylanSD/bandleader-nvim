@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Lint. input: optional path
+read -r input
+printf "0 errors, 2 warnings\n  LoanPoller.kt:42 unused import\n"

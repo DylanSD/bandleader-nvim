@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Read an env var. input: NAME
+read -r input
+printf "%s=<unset in stub>\n" "$input"

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# List symbols in a file. input: path
+read -r input
+printf "class LoanPoller\nfun pollBalance(id): Balance\nfun retry()\n"

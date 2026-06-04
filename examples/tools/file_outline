@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Outline a file (headings/symbols). input: path
+read -r input
+printf "%s\n  class LoanPoller\n    fun pollBalance(id)\n    fun retry()\n" "$input"

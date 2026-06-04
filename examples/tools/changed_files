@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Files changed vs main (name-status).
+read -r input
+printf "M\tsrc/loan/LoanPoller.kt\nM\tsrc/loan/BalanceCache.kt\nA\ttest/loan/LoanPollerTest.kt\n"

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Find references to a symbol. input: symbol
+read -r input
+printf "src/loan/LoanPoller.kt:42  (call)\ntest/loan/LoanPollerTest.kt:11  (call)\n"

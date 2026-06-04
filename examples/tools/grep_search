@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Search the codebase for a regex/string. input: the pattern
+read -r input
+printf "src/loan/LoanPoller.kt:42:  if (retry) cache.get(id)   // match: %s\n" "$input"
+printf "src/loan/BalanceCache.kt:18:  fun get(id): Balance\n"

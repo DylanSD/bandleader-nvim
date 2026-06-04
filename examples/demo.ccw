@@ -1,0 +1,18 @@
+---
+conductor: Demo conductor
+---
+
+ypf
+  yfuds_108_loan_issue
+    plan
+      [split window1]
+    implementation
+      [split window2]
+  yfuds_28_durable_link
+    plan
+      [split window3]
+
+nimbus
+  ypf_1
+    plan
+      [split window4]

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Build the project.
+read -r input
+printf "BUILD OK in 4.2s\n"

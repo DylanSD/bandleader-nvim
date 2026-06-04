@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Diagnostics for a file. input: path
+read -r input
+printf "%s:42  warning  stale read on retry path\n" "$input"

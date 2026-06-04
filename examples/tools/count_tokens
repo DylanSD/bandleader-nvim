@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Estimate tokens of input.
+read -r input
+printf "%s\n" "$(printf "%s" "$input" | wc -c | awk "{print int(\$1/4)\" tokens (approx)\"}")"

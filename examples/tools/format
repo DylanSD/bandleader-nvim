@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Format code (destructive). input: optional path
+read -r input
+printf "would format 3 files\n"

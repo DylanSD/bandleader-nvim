@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Locate a command. input: name
+read -r input
+printf "%s -> /usr/bin/%s\n" "$input" "$input"

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Run the test suite. input: optional filter
+read -r input
+printf "PASS 11  FAIL 1\n  FAIL LoanPollerTest.retry_returns_fresh\n"

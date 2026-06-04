@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Git worktrees.
+read -r input
+printf "~/ydev/ypf/main           main\n~/ydev/ypf/yfuds_108...    yfuds_108_loan_issue\n"

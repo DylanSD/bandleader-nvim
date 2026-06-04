@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Locate a symbol definition. input: symbol
+read -r input
+printf "%s defined at src/loan/LoanPoller.kt:40\n" "$input"

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Write a file. input: path (content via convention)
+read -r input
+printf "[stub] would write %s\n" "$input"

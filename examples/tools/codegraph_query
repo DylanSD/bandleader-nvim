@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Query the code graph (callers/callees/impact). input: symbol [+kind]
+read -r input
+printf "callers of %s:\n  LoanService.refresh()\n  Scheduler.tick()\n" "$input"

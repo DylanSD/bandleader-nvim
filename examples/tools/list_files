@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# List files in the worktree. input: optional path or glob (default ".")
+read -r input
+ls -la ${input:-.} 2>&1
