@@ -32,6 +32,21 @@ T.test("start_spinner tracks an address; stop_spinner clears it + the timer", fu
   T.is_nil(M._spin.timer, "timer should stop once no address is busy")
 end)
 
+T.test("render_help adds a virtual-line cheatsheet, and show_help=false clears it", function()
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "ypf", "  wt", "    {{x: y}}" })
+  local ns = vim.api.nvim_get_namespaces()["bandleader-help"]
+  M.opts.show_help = true
+  M.render_help(buf)
+  local marks = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })
+  T.eq(#marks, 1)
+  T.ok(marks[1][4].virt_lines and #marks[1][4].virt_lines >= 4, "expected several help lines")
+  M.opts.show_help = false
+  M.render_help(buf)
+  T.eq(#vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {}), 0)
+  M.opts.show_help = true
+end)
+
 T.test("meter_text formats tokens, raw context, and context percentage", function()
   M.opts.opencode.context_limit = nil
   M._usage["m/n/o/p"] = { up = 1200, down = 300, ctx_used = 1500 }

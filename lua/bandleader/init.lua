@@ -26,6 +26,7 @@ M.opts = {
     context_limit = nil, -- model context window (tokens) for the "ctx N%" meter; nil shows raw token count
   },
   auto_build = true, -- open a .ccw → build automatically
+  show_help = true,  -- render the keymap/command cheatsheet at the bottom of the tree pane
   icons = { repo = "", worktree = "", phase = "", node = "" },
 }
 
