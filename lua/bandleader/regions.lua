@@ -6,6 +6,7 @@ local M = {}
 M.CTX_MARK = "--- ctx start"
 M.DIVIDER = "---"
 M.USER_MARK = "--- user ---"
+M.ASSISTANT_MARK = "--- assistant ---"
 
 ---True if a line is a user-turn marker, tolerant of dash count and spacing
 ---(matches "-- user --", "--- user ---", "----  user ----", …).
@@ -56,6 +57,62 @@ function M.split(lines)
   end
 
   return { marker_row = marker_row or 1, divider_row = divider_row, template = template, chat = chat }
+end
+
+---Return the text of the last --- user --- turn (between turns or end of buffer).
+---@param lines string[]
+function M.last_user_text(lines)
+  local user_start, user_end = #lines, #lines
+  for i = #lines, 1, -1 do
+    if M.is_user(lines[i]) then
+      user_start = i + 1
+      break
+    end
+  end
+  -- Walk forward to find the next turn or divider.
+  for i = user_start, #lines do
+    if M.is_turn(lines[i]) or lines[i] == M.DIVIDER then
+      user_end = i - 1
+      break
+    end
+    user_end = i
+  end
+  if user_start > user_end then return nil end
+  local parts = {}
+  for i = user_start, user_end do
+    parts[#parts + 1] = lines[i]
+  end
+  return table.concat(parts, "\n")
+end
+
+---Build a conversation array from lines: { "--- user ---\ntext", "--- assistant ---\ntext", ... }.
+---@param lines string[]
+function M.build_conversation(lines)
+  local turns = {}
+  local current_role, current_lines = nil, {}
+  for i, line in ipairs(lines) do
+    if M.is_user(line) then
+      if current_role and #current_lines > 0 then
+        turns[#turns + 1] = table.concat(current_lines, "\n")
+      end
+      current_role = "user"
+      current_lines = {}
+    elseif M.is_assistant(line) then
+      if current_role and #current_lines > 0 then
+        turns[#turns + 1] = table.concat(current_lines, "\n")
+      end
+      current_role = "assistant"
+      current_lines = {}
+    else
+      if current_role and #line > 0 then
+        current_lines[#current_lines + 1] = line
+      end
+    end
+  end
+  if current_role and #current_lines > 0 then
+    turns[#turns + 1] = table.concat(current_lines, "\n")
+  end
+  return turns
 end
 
 return M

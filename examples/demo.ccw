@@ -1,18 +1,23 @@
 ---
-conductor: Demo conductor
+bandleader: Demo bandleader
+repos:
+  ypf: ~/ydev/ypf
+  nimbus: ~/ydev/nimbus
 ---
 
 ypf
   yfuds_108_loan_issue
     plan
-      [split window1]
+      {{loan-issue: planning the data flow for YFUDS-108 loan calculator}}
     implementation
-      [split window2]
+      {{loan-impl: implementing the loan calculator feature}}
   yfuds_28_durable_link
     plan
-      [split window3]
-
+      {{durable-link: investigating YFUDS-28 durable link design}}
+  yfuds_item_finalize_refactor
+    plan
+      {{item-redesign: can we track multiple statuses, also expand optimistic locking}}
 nimbus
   ypf_1
     plan
-      [split window4]
+      {{nimbus-ypf1: reviewing the ypf_1 integration plan}}

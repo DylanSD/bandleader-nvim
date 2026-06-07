@@ -1,0 +1,58 @@
+local T = require("tests.harness")
+local M = require("bandleader") -- composing init wires M.marker_id (from core/ui)
+
+T.test("marker_id slugifies a {{Label: summary}} marker", function()
+  T.eq(M.marker_id("  {{Plan: design the data flow}}"), "plan")
+  T.eq(M.marker_id("{{loan-issue: x}}"), "loan-issue")
+end)
+
+T.test("marker_id handles the bare {{label}} form (no colon)", function()
+  T.eq(M.marker_id("{{durable link}}"), "durable-link")
+end)
+
+T.test("marker_id returns nil on a non-marker line", function()
+  T.is_nil(M.marker_id("ypf/worktree-a"))
+end)
+
+T.test("spinner_char advances with the frame counter", function()
+  M._spin.frame = 1
+  local a = M.spinner_char()
+  M._spin.frame = 5
+  local b = M.spinner_char()
+  T.ok(a ~= b, "expected a different frame char")
+end)
+
+T.test("start_spinner tracks an address; stop_spinner clears it + the timer", function()
+  M._spin.addrs = {}
+  M.start_spinner("ypf/wt/plan/x")
+  T.ok(M._spin.addrs["ypf/wt/plan/x"] ~= nil, "address should be tracked")
+  T.ok(M._spin.timer ~= nil, "timer should be running while busy")
+  M.stop_spinner("ypf/wt/plan/x")
+  T.is_nil(M._spin.addrs["ypf/wt/plan/x"])
+  T.is_nil(M._spin.timer, "timer should stop once no address is busy")
+end)
+
+T.test("meter_text formats tokens, raw context, and context percentage", function()
+  M.opts.opencode.context_limit = nil
+  M._usage["m/n/o/p"] = { up = 1200, down = 300, ctx_used = 1500 }
+  T.eq(M.meter_text("m/n/o/p"), "↑1.2k ↓300 · ctx 1.5k")
+  M._usage["m/n/o/p"].ctx_total = 200000 -- 1500/200000 → 1%
+  T.eq(M.meter_text("m/n/o/p"), "↑1.2k ↓300 · ctx 1%")
+  T.eq(M.meter_text("no-such-address"), "")
+end)
+
+T.test("decorate_turns highlights user and assistant marker lines distinctly", function()
+  local buf = T.register_node(M, "a/b/c/d", {
+    "---", "", "--- user ---", "", "hi", "", "--- assistant ---", "", "yo",
+  })
+
+  M.decorate_turns("a/b/c/d")
+
+  local ns = vim.api.nvim_get_namespaces()["bandleader-turns"]
+  local groups = {} -- row(0-indexed) -> hl_group
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+    groups[m[2]] = m[4].hl_group
+  end
+  T.eq(groups[2], "BandLeaderUserTurn") -- "--- user ---" is row 2
+  T.eq(groups[6], "BandLeaderAssistantTurn") -- "--- assistant ---" is row 6
+end)

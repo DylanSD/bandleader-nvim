@@ -1,0 +1,55 @@
+if vim.g.loaded_bandleader then
+  return
+end
+vim.g.loaded_bandleader = true
+
+vim.filetype.add({
+  extension = {
+    ccw = "ccw",
+    ccwork = "ccw",
+  },
+})
+
+local function bandleader()
+  return require("bandleader")
+end
+
+vim.api.nvim_create_user_command("BandLeaderBuild", function()
+  bandleader().build()
+end, { desc = "Expand the working doc, open the detail pane, and start opencode sessions" })
+
+vim.api.nvim_create_user_command("BandLeaderOpen", function()
+  bandleader().open_split()
+end, { desc = "Focus the detail split for the marker under the cursor" })
+
+vim.api.nvim_create_user_command("BandLeaderSync", function()
+  bandleader().sync()
+end, { desc = "Rescan the working doc for {{label: ...}} markers and create chat buffers" })
+
+vim.api.nvim_create_user_command("BandLeaderSend", function()
+  bandleader().send()
+end, { desc = "Send the focused node's prompt to its opencode session" })
+
+vim.api.nvim_create_user_command("BandLeaderCompact", function(o)
+  if o.range > 0 then
+    bandleader().compact(o.line1, o.line2)
+  else
+    bandleader().compact()
+  end
+end, { range = true, desc = "Compact the buffer in place (stub — opencode agent)" })
+
+vim.api.nvim_create_user_command("BandLeaderWorktree", function()
+  bandleader().create_worktree()
+end, { desc = "Create the git worktree for the worktree under the cursor" })
+
+vim.api.nvim_create_user_command("BandLeaderResync", function()
+  bandleader().resync_session()
+end, { desc = "Resync the focused node's buffer from its opencode session (e.g. after compaction)" })
+
+vim.api.nvim_create_user_command("BandLeaderLog", function()
+  require("bandleader.log").open()
+end, { desc = "Open the BandLeader debug log (bandleader://log)" })
+
+vim.api.nvim_create_user_command("BandLeaderLogClear", function()
+  require("bandleader.log").clear()
+end, { desc = "Clear the BandLeader debug log" })
