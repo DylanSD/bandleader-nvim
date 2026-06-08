@@ -144,6 +144,91 @@ return function(M)
 		end)
 	end
 
+	-- ── worktree diff / changed files ─────────────────────────────────────
+	-- Diffview keys off the current repo, but each node lives in its own worktree.
+	-- `:DiffviewOpen -C<dir>` runs git "as if started in <dir>", so we can point it
+	-- at any node's worktree regardless of nvim's cwd.
+
+	---Build the :DiffviewOpen ex-command for a worktree + optional rev range.
+	function M._diff_cmd(cwd, range)
+		local cmd = "DiffviewOpen -C" .. vim.fn.fnameescape(cwd)
+		if range and range ~= "" then cmd = cmd .. " " .. range end
+		return cmd
+	end
+
+	---Merge `git status --porcelain` (working tree) and `git diff --name-status`
+	---(vs base) into a unique, path-sorted list of { status, path }.
+	function M._parse_changed(status_text, namestatus_text)
+		local seen, items = {}, {}
+		local function add(status, path)
+			path = vim.trim(path or "")
+			if path == "" or seen[path] then return end
+			seen[path] = true
+			items[#items + 1] = { status = vim.trim(status or "?"), path = path }
+		end
+		-- porcelain: "XY <path>"; renames are "R  old -> new" (take the new path).
+		for _, line in ipairs(vim.split(status_text or "", "\n", { plain = true })) do
+			if line ~= "" then
+				local rest = line:sub(4)
+				rest = rest:match("%->%s*(.+)$") or rest
+				add(line:sub(1, 2), rest)
+			end
+		end
+		-- name-status: "M\tpath" or "R100\told\tnew" (last column is the path).
+		for _, line in ipairs(vim.split(namestatus_text or "", "\n", { plain = true })) do
+			if line ~= "" then
+				local cols = vim.split(line, "\t", { plain = true })
+				add((cols[1] or "?"):sub(1, 1), cols[#cols])
+			end
+		end
+		table.sort(items, function(a, b) return a.path < b.path end)
+		return items
+	end
+
+	---Open Diffview scoped to the node's worktree. opts.vs_main = true diffs against
+	---`<diff_base>...HEAD`; otherwise the working tree. Falls back to the changed-files
+	---picker when diffview.nvim isn't installed.
+	function M.diff(opts)
+		opts = opts or {}
+		local cwd = current_cwd()
+		if not cwd then
+			return vim.notify("BandLeader: put the cursor on a node first", vim.log.levels.WARN)
+		end
+		if vim.fn.exists(":DiffviewOpen") ~= 2 then
+			vim.notify("BandLeader: diffview.nvim not found — listing changed files instead", vim.log.levels.WARN)
+			return M.pick_changed()
+		end
+		local range = opts.vs_main and ((M.opts.diff_base or "main") .. "...HEAD") or nil
+		vim.cmd(M._diff_cmd(cwd, range))
+	end
+
+	---Pick a changed file in the node's worktree (working tree + vs base) and open it.
+	function M.pick_changed(address)
+		local cwd = (address and M.resolve_node(address).cwd) or current_cwd()
+		if not cwd then
+			return vim.notify("BandLeader: put the cursor on a node first", vim.log.levels.WARN)
+		end
+		local base = (M.opts.diff_base or "main") .. "...HEAD"
+		vim.system({ "git", "-C", cwd, "status", "--porcelain" }, { text = true }, function(s)
+			vim.system({ "git", "-C", cwd, "diff", "--name-status", base }, { text = true }, function(d)
+				local items = M._parse_changed(s.stdout, d.stdout)
+				vim.schedule(function()
+					if #items == 0 then
+						return vim.notify("BandLeader: no changed files in " .. cwd, vim.log.levels.INFO)
+					end
+					vim.ui.select(items, {
+						prompt = "Changed files",
+						format_item = function(it) return string.format("%-3s %s", it.status, it.path) end,
+					}, function(choice)
+						if choice then
+							vim.cmd("edit " .. vim.fn.fnameescape(vim.fs.joinpath(cwd, choice.path)))
+						end
+					end)
+				end)
+			end)
+		end)
+	end
+
 	-- ── agent / skill discovery ───────────────────────────────────────────
 	-- opencode reads `.opencode/<kind>/*.md` from the project (walking up to the
 	-- repo root) plus the global `~/.config/opencode/<kind>/`. We read the same

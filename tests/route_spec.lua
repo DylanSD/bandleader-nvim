@@ -21,6 +21,11 @@ local function part(id, mid, text, with_sid)
     part = { id = id, messageID = mid, type = "text", text = text, sessionID = with_sid and SID or nil },
   } })
 end
+local function delta(pid, mid, d)
+  M.route_event({ type = "message.part.delta", properties = {
+    sessionID = SID, messageID = mid, partID = pid, field = "text", delta = d,
+  } })
+end
 
 T.test("assistant part renders even when the part event carries no sessionID", function()
   fresh()
@@ -35,6 +40,26 @@ T.test("assistant part renders before the session.status busy event (the regress
   msg_updated("m2", "assistant")
   part("p2", "m2", "Streamed early", true)
   T.ok(chat():find("Streamed early"), "must not be skipped just because busy hasn't arrived")
+end)
+
+T.test("streaming message.part.delta events append incrementally", function()
+  fresh()
+  msg_updated("md", "assistant")
+  delta("pd", "md", "Hel")
+  delta("pd", "md", "lo, ")
+  delta("pd", "md", "world")
+  T.ok(chat():find("Hello, world"), "deltas should accumulate live: " .. chat())
+end)
+
+T.test("a trailing snapshot after deltas does not double-render", function()
+  fresh()
+  msg_updated("md2", "assistant")
+  delta("pd2", "md2", "Hello")
+  -- opencode may finalize with a full snapshot under the same partID
+  part("pd2", "md2", "Hello", true)
+  local c = chat()
+  local _, n = c:gsub("Hello", "")
+  T.eq(n, 1) -- not "HelloHello"
 end)
 
 T.test("user-role parts (our own prompt echo) are not rendered", function()

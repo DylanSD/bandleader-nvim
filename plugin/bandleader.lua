@@ -46,6 +46,14 @@ vim.api.nvim_create_user_command("BandLeaderResync", function()
   bandleader().resync_session()
 end, { desc = "Resync the focused node's buffer from its opencode session (e.g. after compaction)" })
 
+vim.api.nvim_create_user_command("BandLeaderDiff", function()
+  bandleader().diff({ vs_main = true })
+end, { desc = "Diff the node's worktree vs the base branch (Diffview, scoped with -C)" })
+
+vim.api.nvim_create_user_command("BandLeaderChanged", function()
+  bandleader().pick_changed()
+end, { desc = "Pick a changed file in the node's worktree (working tree + vs base)" })
+
 vim.api.nvim_create_user_command("BandLeaderLog", function()
   require("bandleader.log").open()
 end, { desc = "Open the BandLeader debug log (bandleader://log)" })

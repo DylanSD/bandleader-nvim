@@ -24,9 +24,11 @@ M.opts = {
     skills = {},        -- fallback skill names for the picker when no .opencode/skill/*.md files exist
     hint_skill = "problem-solving", -- the single example skill shown in the header hint (picker shows all)
     context_limit = nil, -- model context window (tokens) for the "ctx N%" meter; nil shows raw token count
+    history = "compacted", -- buffer view of a session: "compacted" (from the latest summary) | "full" (entire transcript)
   },
   auto_build = true, -- open a .ccw → build automatically
   show_help = true,  -- render the keymap/command cheatsheet at the bottom of the tree pane
+  diff_base = "main", -- base ref for "diff vs main" (`<diff_base>...HEAD`); e.g. "origin/main"
   icons = { repo = "", worktree = "", phase = "", node = "" },
 }
 

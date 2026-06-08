@@ -50,14 +50,16 @@ T.test("render_history rebuilds the chat from opencode messages + a fresh user t
   T.register_node(M, "myrepo/wt1/plan/hist", { "---", "", "--- user ---", "", "stale buffer text" })
   local msgs = {
     { role = "user", parts = { { type = "text", text = "summary so far" } } },
-    { role = "assistant", parts = { { type = "text", text = "ok, continuing" } } },
+    -- multi-line text must be split (nvim_buf_set_lines rejects embedded newlines)
+    { role = "assistant", parts = { { type = "text", text = "line one\nline two" } } },
   }
   T.ok(M.render_history("myrepo/wt1/plan/hist", msgs), "should report it rendered")
   local chat = M.api.get("myrepo/wt1/plan/hist")
   T.eq(chat[1], "--- user ---")
   T.eq(chat[3], "summary so far")
   T.eq(chat[5], "--- assistant ---")
-  T.eq(chat[7], "ok, continuing")
+  T.eq(chat[7], "line one")
+  T.eq(chat[8], "line two")
   T.eq(chat[#chat - 1], "--- user ---") -- ends with a fresh user turn (+ trailing blank)
 end)
 

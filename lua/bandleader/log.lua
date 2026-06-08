@@ -1,10 +1,26 @@
--- Conductor debug log: append-only scratch buffer at bandleader://log.
--- Usage: require("bandleader.log").append("tag", "message")
---        :ConductorLog  to open the buffer
+-- BandLeader debug log: append-only scratch buffer at bandleader://log, also
+-- tee'd to a file on disk so it's inspectable outside nvim (tail -f).
+--   Usage: require("bandleader.log").append("tag", "message")
+--          :BandLeaderLog  to open the buffer · :BandLeaderLogClear to wipe it
 local M = {}
 
 local MAX_LINES = 2000
 local _buf = nil
+
+-- On-disk mirror. stdpath("state") falls back to "cache" on older Neovim.
+local LOGFILE = (function()
+  local ok, dir = pcall(vim.fn.stdpath, "state")
+  if not ok or type(dir) ~= "string" or dir == "" then
+    dir = vim.fn.stdpath("cache")
+  end
+  vim.fn.mkdir(dir, "p")
+  return vim.fs.joinpath(dir, "bandleader.log")
+end)()
+
+---Absolute path of the on-disk log (for `tail -f` / external inspection).
+function M.file()
+  return LOGFILE
+end
 
 local function get_buf()
   if _buf and vim.api.nvim_buf_is_valid(_buf) then return _buf end
@@ -27,7 +43,7 @@ local function ts()
   return os.date("%H:%M:%S")
 end
 
----Append one or more lines to the log buffer.
+---Append one or more lines to the log buffer (and the on-disk mirror).
 ---tag: short category string ("send", "recv", "sse", "session", ...)
 ---msg: string (newlines produce multiple entries)
 function M.append(tag, msg)
@@ -40,11 +56,19 @@ function M.append(tag, msg)
   end
   local count = vim.api.nvim_buf_line_count(buf)
   vim.api.nvim_buf_set_lines(buf, count, count, false, lines)
-  -- Trim oldest lines if buffer grows too large.
+  -- Trim oldest lines if the buffer grows too large.
   local new_count = vim.api.nvim_buf_line_count(buf)
   if new_count > MAX_LINES then
     vim.api.nvim_buf_set_lines(buf, 0, new_count - MAX_LINES, false, {})
   end
+  -- Mirror to disk (append). Best-effort; never let logging raise.
+  pcall(function()
+    local fh = io.open(LOGFILE, "a")
+    if fh then
+      fh:write(table.concat(lines, "\n"), "\n")
+      fh:close()
+    end
+  end)
 end
 
 ---Open the log buffer in a horizontal split.
@@ -66,10 +90,14 @@ function M.open()
   vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, silent = true })
 end
 
----Clear the log buffer.
+---Clear the log buffer and truncate the on-disk mirror.
 function M.clear()
   local buf = get_buf()
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, {})
+  pcall(function()
+    local fh = io.open(LOGFILE, "w")
+    if fh then fh:close() end
+  end)
 end
 
 return M

@@ -197,6 +197,14 @@ function M.list_messages(base_url, session_id, dir, cb)
   cb(data, nil)
 end
 
+---Compact/summarize a session's context (opencode runs its compaction agent).
+---Requires the provider + model to summarize with. Fire-and-forget; the session
+---emits busy/idle SSE events as it works.
+function M.summarize(base_url, session_id, dir, provider, model)
+  local url = base_url .. "/session/" .. session_id .. "/summarize?directory=" .. vim.fn.fnameescape(dir)
+  curl(url, "POST", vim.json.encode({ providerID = provider, modelID = model }))
+end
+
 ---Fetch a single session by ID. cb(session_table, err).
 function M.get_session(base_url, session_id, cb)
   local url = base_url .. "/session/" .. session_id
@@ -250,7 +258,11 @@ function M.subscribe(base_url, dir, on_event)
         if ok then
           vim.schedule(function()
             if running and on_event then
-              log.append("sse", json:sub(1, 600))
+              -- Per-token delta events would flood the log; skip logging them
+              -- (they're still processed below and reflected as "render" lines).
+              if event.type ~= "message.part.delta" then
+                log.append("sse", json:sub(1, 600))
+              end
               on_event(event)
             end
           end)

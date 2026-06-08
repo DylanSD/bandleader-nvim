@@ -16,7 +16,9 @@ return function(M)
   local _id_map = {}        -- sessionId → address
   local _subscribers = {}   -- dir → cancel function
   local _status = {}        -- address → "busy" | "idle" | "error"
+  local _compacting = {}    -- address → true while a summarize/compact is in flight
   local _pending = {}       -- addresses visited before server was ready
+  local _info_timers = {}   -- address → debounce timer for refresh_session_info
   local _part_text = {}     -- part_id → #bytes already appended (snapshot dedup)
   local _msg_role = {}      -- messageID → "user" | "assistant" (from message.updated)
   local _msg_addr = {}      -- messageID → address (so parts route even w/o sessionID)
@@ -71,17 +73,32 @@ return function(M)
   -- Render opencode message history into chat lines (blank-line separated turns,
   -- so reply markdown highlights survive). Returns {} when there's no text.
   local function messages_to_lines(msgs)
+    msgs = msgs or {}
+    -- opencode retains the whole transcript, but after a compaction the active
+    -- context begins at the latest summary message (info.summary == true). With
+    -- opts.opencode.history = "compacted" (default) render from there so the
+    -- buffer mirrors what the model sees; "full" shows the entire transcript.
+    local start = 1
+    if (M.opts.opencode.history or "compacted") ~= "full" then
+      for i, msg in ipairs(msgs) do
+        if (msg.info or msg).summary == true then start = i end
+      end
+    end
     local lines = {}
-    for _, msg in ipairs(msgs or {}) do
-      if msg.parts then
-        local mark = msg.role == "user" and regions.USER_MARK or regions.ASSISTANT_MARK
-        for _, p in ipairs(msg.parts) do
-          if p.type == "text" and p.text and p.text ~= "" then
-            lines[#lines + 1] = mark
-            lines[#lines + 1] = ""
-            lines[#lines + 1] = p.text
-            lines[#lines + 1] = ""
+    for i = start, #msgs do
+      local msg = msgs[i]
+      -- opencode nests role under `info`; tolerate a flat shape too (tests).
+      local role = (msg.info or msg).role
+      local mark = role == "user" and regions.USER_MARK or regions.ASSISTANT_MARK
+      for _, p in ipairs(msg.parts or {}) do
+        if p.type == "text" and p.text and p.text ~= "" then
+          lines[#lines + 1] = mark
+          lines[#lines + 1] = ""
+          -- nvim_buf_set_lines forbids embedded newlines, so split into lines.
+          for _, tl in ipairs(vim.split(p.text, "\n", { plain = true })) do
+            lines[#lines + 1] = tl
           end
+          lines[#lines + 1] = ""
         end
       end
     end
@@ -146,6 +163,9 @@ return function(M)
     if _session_map[address] then
       local info = _session_map[address]
       ensure_subscribe(base_url, info.dir)
+      -- Persisted session (e.g. after a restart): pull its history into the
+      -- empty buffer. hydrate() is a no-op once the buffer already has content.
+      hydrate(base_url, info.id, info.dir, address)
       return info
     end
 
@@ -286,6 +306,25 @@ return function(M)
       return
     end
 
+    if etype == "message.part.delta" then
+      -- Incremental streaming deltas (opencode's per-token text events). Append
+      -- the delta directly; track bytes so a trailing snapshot (message.part.updated)
+      -- won't re-render the same text.
+      if props.field ~= "text" then return end
+      local mid = props.messageID
+      local addr = address or _msg_addr[mid]
+      if _msg_role[mid] == "user" then return end
+      if _msg_role[mid] ~= "assistant" and not (addr and _status[addr] == "busy") then return end
+      if not addr then return end
+      local delta = props.delta
+      if type(delta) == "string" and delta ~= "" then
+        M.api.append_text(addr, delta)
+        local pid = props.partID or mid or ""
+        _part_text[pid] = (_part_text[pid] or 0) + #delta
+      end
+      return
+    end
+
     if etype == "session.status" then
       local evstatus = props.status and props.status.type
       local info = address and _session_map[address]
@@ -304,8 +343,15 @@ return function(M)
       elseif evstatus == "idle" and address then
         _status[address] = "idle"
         M.stop_spinner(address)
-        M.api.append_text(address, "\n\n" .. regions.USER_MARK .. "\n\n")
-        if M.decorate_turns then M.decorate_turns(address) end
+        if _compacting[address] then
+          -- The turn that just finished was a compaction; rebuild the buffer
+          -- from the now-summarized history instead of opening a new user turn.
+          _compacting[address] = nil
+          M.resync_session(address)
+        else
+          M.api.append_text(address, "\n\n" .. regions.USER_MARK .. "\n\n")
+          if M.decorate_turns then M.decorate_turns(address) end
+        end
         -- Final token totals stay in the tree ghost text for the turn.
         local u = M._usage[address] or {}
         M.set_ghost(address, { session_id = session_id, status = "idle",
@@ -523,7 +569,12 @@ return function(M)
     end
     -- Clean up status state.
     _status[address] = nil
+    _compacting[address] = nil
     M._usage[address] = nil
+    if _info_timers[address] then
+      pcall(function() _info_timers[address]:stop(); _info_timers[address]:close() end)
+      _info_timers[address] = nil
+    end
     if M.stop_spinner then M.stop_spinner(address) end
     -- Delete the node buffer.
     local id = M.state.ids[address]
@@ -567,6 +618,14 @@ return function(M)
       M.set_ghost(address, { session_id = info.id, status = "idle" })
       M.refresh_session_info(address)
     end
+    -- Hydrate only the node in view (others hydrate lazily on visit) so the
+    -- server becoming ready after a restart fills the current buffer. Avoids a
+    -- burst of blocking message fetches for every persisted session.
+    local cur = M.state.current_id and M.state.buffers[M.state.current_id]
+    if cur and _session_map[cur.address] then
+      local info = _session_map[cur.address]
+      hydrate(base_url, info.id, info.dir, cur.address)
+    end
     -- Create sessions for any markers visited before the server was ready.
     local pending = _pending
     _pending = {}
@@ -580,7 +639,7 @@ return function(M)
 
   ---Fetch the opencode session summary and write it into the node buffer header.
   ---Git context (commits, changed files) will be requested via LLM prompts in future.
-  function M.refresh_session_info(address)
+  local function fetch_session_info(address)
     local base_url = M.opts.opencode.base_url
     local session_info = _session_map[address]
     if not (base_url and session_info and session_info.id) then return end
@@ -602,6 +661,22 @@ return function(M)
     end)
   end
 
+  ---Debounced: coalesce bursts of refreshes for the same address into one fetch
+  ---(reconnect + show_node + the timer used to fire ~8 blocking GETs at once).
+  function M.refresh_session_info(address)
+    if not address then return end
+    local uv = vim.uv or vim.loop
+    local t = _info_timers[address]
+    if t then pcall(function() t:stop(); t:close() end) end
+    t = uv.new_timer()
+    _info_timers[address] = t
+    t:start(250, 0, vim.schedule_wrap(function()
+      pcall(function() t:stop(); t:close() end)
+      if _info_timers[address] == t then _info_timers[address] = nil end
+      fetch_session_info(address)
+    end))
+  end
+
   -- ── lifecycle cleanup ─────────────────────────────────────────────────
 
   ---Stop all SSE subscriptions, timers (refresh + spinner), and kill opencode serve.
@@ -616,11 +691,39 @@ return function(M)
       pcall(function() M._spin.timer:stop(); M._spin.timer:close() end)
       M._spin.timer, M._spin.addrs = nil, {}
     end
+    for _, t in pairs(_info_timers) do
+      pcall(function() t:stop(); t:close() end)
+    end
+    _info_timers = {}
     opencode.reset()
   end
 
-  -- ── compact (stub — delegated to opencode's agent) ────────────────────
-  function M.compact(line1, line2)
-    vim.notify("BandLeader: compacting text — use opencode's agent", vim.log.levels.INFO)
+  -- ── compact (opencode summarize) ──────────────────────────────────────
+  ---Ask opencode to compact/summarize the focused node's session. The buffer
+  ---resyncs automatically when the compaction turn reaches idle.
+  function M.compact()
+    local address = M.target_address()
+    load_session_map()
+    local info = address and _session_map[address]
+    local base_url = M.opts.opencode.base_url
+    if not (info and info.id and base_url) then
+      return vim.notify("BandLeader: no opencode session to compact", vim.log.levels.WARN)
+    end
+    -- summarize needs the provider + model to run the compaction with; read them
+    -- off the session (set from its last prompt).
+    opencode.get_session(base_url, info.id, function(data)
+      local model = (data and data.model) or {}
+      local provider, model_id = model.providerID, model.id or M.opts.opencode.model
+      if not provider then
+        log.append("compact", "no provider/model on session — send a prompt first")
+        return vim.notify("BandLeader: can't compact yet — session has no model (send a prompt first)",
+          vim.log.levels.WARN)
+      end
+      log.append("compact", "summarize " .. address .. " provider=" .. provider .. " model=" .. tostring(model_id))
+      opencode.summarize(base_url, info.id, info.dir, provider, model_id)
+      _compacting[address] = true
+      vim.notify("BandLeader: compaction requested — buffer refreshes when it completes (or " ..
+        "<localleader>blh to resync)", vim.log.levels.INFO)
+    end)
   end
 end
