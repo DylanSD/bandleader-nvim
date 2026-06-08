@@ -6,6 +6,8 @@ repos:
   yfwebservices: ~/ydev/yfwebservices
   yfinancemicroservices: ~/ydev/yfinancemicroservices
   nimbus: ~/ydev/nimbus
+  projects: ~/projects
+  usd: ~/usd
 ---
 tickets
 -

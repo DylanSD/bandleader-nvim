@@ -69,7 +69,7 @@ T.test("session.next.step.ended updates the token meter (up/down)", function()
     sessionID = SID, assistantMessageID = "ma",
     tokens = { input = 1500, output = 0, reasoning = 0, cache = { read = 200, write = 0 } },
   } })
-  T.eq(M._usage[ADDR].up, 1700) -- input + cache.read + cache.write
+  T.eq(M._usage[ADDR].up, 1500) -- input only (matches session.tokens.input; cache counted separately)
   M.route_event({ type = "session.next.step.ended", properties = {
     sessionID = SID, assistantMessageID = "ma",
     tokens = { input = 1500, output = 420, reasoning = 30, cache = { read = 200, write = 0 } },

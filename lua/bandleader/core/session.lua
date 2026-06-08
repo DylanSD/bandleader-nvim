@@ -195,8 +195,8 @@ return function(M)
       if type(title) == "string" and title ~= "" and M.maybe_populate_summary then
         M.maybe_populate_summary(address, title)
       end
-      -- Show initial ghost text.
-      M.set_ghost(address, { session_id = id, status = "idle" })
+      -- Pull the session's cumulative token totals into the tree ghost.
+      M.refresh_session_info(address)
     end)
 
     return _session_map[address] -- populated synchronously, or nil on error
@@ -228,8 +228,7 @@ return function(M)
   local function record_usage(address, info)
     local t = info.tokens
     if type(t) ~= "table" then return end
-    local cache = t.cache or {}
-    local up = (t.input or 0) + (cache.read or 0) + (cache.write or 0)
+    local up = t.input or 0 -- match session.tokens.input (cache reads are counted separately)
     local down = (t.output or 0) + (t.reasoning or 0)
     local u = M._usage[address] or {}
     u.up = math.max(u.up or 0, up)
@@ -349,8 +348,7 @@ return function(M)
         -- Open the assistant turn (no-op if send() already did) + start the meter.
         ensure_assistant_turn(address)
         M.start_spinner(address)
-        M.set_ghost(address, { session_id = session_id, status = "busy",
-          sent = u.up, recv = u.down, ctx_used = u.ctx_used, ctx_total = u.ctx_total })
+        M.refresh_tokens(address) -- eol meter + tree ghost (total + this turn)
 
       elseif evstatus == "idle" and address then
         _status[address] = "idle"
@@ -365,10 +363,7 @@ return function(M)
           M.api.append_text(address, "\n\n" .. regions.USER_MARK .. "\n\n")
           if M.decorate_turns then M.decorate_turns(address) end
         end
-        -- Final token totals stay in the tree ghost text for the turn.
-        local u = M._usage[address] or {}
-        M.set_ghost(address, { session_id = session_id, status = "idle",
-          sent = u.up, recv = u.down, ctx_used = u.ctx_used, ctx_total = u.ctx_total })
+        -- refresh_session_info folds this turn into the cumulative tree-ghost total.
         M.refresh_session_info(address)
       end
       return
@@ -388,15 +383,11 @@ return function(M)
       local upd_sid = props.id or (props.session and props.session.id)
       local upd_addr = upd_sid and _id_map[upd_sid]
       if upd_addr then
-        local upd_info = _session_map[upd_addr]
-        M.set_ghost(upd_addr, {
-          session_id = upd_info and upd_info.id,
-          status = _status[upd_addr] or "idle",
-        })
         local title = props.summary or props.title
         if type(title) == "string" and title ~= "" and M.maybe_populate_summary then
           M.maybe_populate_summary(upd_addr, title)
         end
+        M.refresh_session_info(upd_addr) -- refresh the tree-ghost totals
       end
     end
   end
@@ -492,7 +483,7 @@ return function(M)
     -- the SSE busy event round-trips back. The busy handler re-affirms both.
     ensure_assistant_turn(address)
     M.start_spinner(address)
-    M.set_ghost(address, { session_id = info.id, status = "busy" })
+    M.refresh_tokens(address) -- eol meter (this turn's estimate) + tree ghost (total + turn)
     vim.notify("BandLeader: sent to " .. address, vim.log.levels.INFO)
   end
 
@@ -668,10 +659,9 @@ return function(M)
     load_session_map()
     local base_url = M.opts.opencode.base_url
     if not base_url then return end
-    -- Resubscribe and refresh headers for persisted sessions.
+    -- Resubscribe and refresh the header + token totals for persisted sessions.
     for address, info in pairs(_session_map) do
       ensure_subscribe(base_url, info.dir)
-      M.set_ghost(address, { session_id = info.id, status = "idle" })
       M.refresh_session_info(address)
     end
     -- Hydrate only the node in view (others hydrate lazily on visit) so the
@@ -711,8 +701,16 @@ return function(M)
         end
       end
       M._header_cache[address] = info
+      -- session.tokens is cumulative → drive the tree ghost's running totals.
+      local tk = data.tokens
       vim.schedule(function()
         if M.update_header then M.update_header(address, info) end
+        if type(tk) == "table" and M.set_totals then
+          -- Fold the just-finished turn into the total (unless still mid-turn),
+          -- so the live current-turn count isn't double-added on top of it.
+          if _status[address] ~= "busy" then M._usage[address] = nil end
+          M.set_totals(address, tk.input or 0, tk.output or 0)
+        end
       end)
     end)
   end

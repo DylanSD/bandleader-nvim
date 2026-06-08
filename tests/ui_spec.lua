@@ -45,6 +45,25 @@ T.test("render_help adds a virtual-line cheatsheet, and show_help=false clears i
   M.opts.show_help = true
 end)
 
+T.test("tree ghost shows session totals + current turn (set_totals + _usage)", function()
+  local addr = "g/wt/plan/n"
+  T.register_node(M, addr, { "## n", "---", "--- user ---" })
+  -- Put a marker line in the tree buffer so render_ghost can find the row.
+  M.state.bufnr = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(M.state.bufnr, 0, -1, false, { "g", "  wt", "    plan", "      {{n: x}}" })
+  M.state.ids[addr] = "n"
+  M.state.stats_marks = M.state.stats_marks or {}
+  M._totals[addr] = { up = 1000, down = 200 } -- cumulative session
+  M._usage[addr] = { up = 50, down = 30 } -- current turn
+  M.refresh_tokens(addr)
+  local ns = vim.api.nvim_get_namespaces()["bandleader-stats"]
+  local m = vim.api.nvim_buf_get_extmarks(M.state.bufnr, ns, 0, -1, { details = true })
+  local txt = m[1] and m[1][4].virt_text[1][1] or ""
+  T.ok(txt:find("↑1.1k"), "shows total+turn up (1050): " .. txt) -- 1000+50=1050 → 1.1k
+  T.ok(txt:find("↓230"), "shows total+turn down (230): " .. txt)
+  T.ok(not txt:find("idle") and not txt:find("busy"), "no status text")
+end)
+
 T.test("reset_detail clears the header cache so rebuilt buffers re-render headers", function()
   -- Simulate a prior session: header marked written, then a rebuild.
   M._header_cache = { ["a/b/c/d"] = { _header_written = true } }

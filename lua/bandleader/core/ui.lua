@@ -517,8 +517,8 @@ return function(M)
   local SPINNER_FRAMES = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
   local assist_ns = vim.api.nvim_create_namespace("bandleader-assist")
   M._spin = { frame = 1, addrs = {} } -- addrs[address] = true while a turn is in flight
-  M._ghost_info = {} -- address -> last set_ghost info (session_id etc.)
-  M._usage = M._usage or {} -- address -> { up, down, chars, ctx_used, ctx_total, started }
+  M._usage = M._usage or {} -- address -> { up, down, chars, ctx_used, ctx_total, started } (current turn)
+  M._totals = M._totals or {} -- address -> { up, down } cumulative session tokens (from session.tokens)
 
   function M.spinner_char()
     return SPINNER_FRAMES[M._spin.frame] or SPINNER_FRAMES[1]
@@ -566,17 +566,47 @@ return function(M)
     })
   end
 
-  ---Repaint the eol meter + tree ghost from M._usage[address]. Called by
-  ---core/session on each token event — cheap (two extmarks), so no polling timer.
+  ---Tree-pane ghost on the `{{label}}` line: ↑sent ↓recv as the SESSION totals
+  ---(cumulative session.tokens) plus the current turn's live count. No id/status —
+  ---busy vs idle is obvious from the reply streaming in.
+  local function render_ghost(address)
+    local id = M.state.ids[address]
+    local bufnr = M.state.bufnr
+    if not (id and bufnr and vim.api.nvim_buf_is_valid(bufnr)) then return end
+    M.state.stats_ns = M.state.stats_ns or vim.api.nvim_create_namespace("bandleader-stats")
+    local row
+    for index, line in ipairs(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)) do
+      if marker_id(line) == id then row = index; break end
+    end
+    if not row then return end
+    local tot, cur = M._totals[address] or {}, M._usage[address] or {}
+    local up, down = (tot.up or 0) + (cur.up or 0), (tot.down or 0) + (cur.down or 0)
+    if up == 0 and down == 0 then
+      if M.state.stats_marks[id] then
+        pcall(vim.api.nvim_buf_del_extmark, bufnr, M.state.stats_ns, M.state.stats_marks[id])
+        M.state.stats_marks[id] = nil
+      end
+      return
+    end
+    M.state.stats_marks[id] = vim.api.nvim_buf_set_extmark(bufnr, M.state.stats_ns, row - 1, 0, {
+      id = M.state.stats_marks[id],
+      virt_text = { { "  ↑" .. human(up) .. " ↓" .. human(down), "Comment" } },
+      virt_text_pos = "eol",
+    })
+  end
+
+  ---Set the cumulative session totals (from session.tokens) for the tree ghost.
+  function M.set_totals(address, up, down)
+    M._totals[address] = { up = up or 0, down = down or 0 }
+    render_ghost(address)
+  end
+
+  ---Repaint the right-pane eol meter (current turn) AND the left-pane tree ghost
+  ---(session total + current turn). Event-driven — core/session calls this on each
+  ---token event, so no polling timer is needed.
   function M.refresh_tokens(address)
     render_meter(address)
-    local u = M._usage[address]
-    if not u then return end
-    M.set_ghost(address, {
-      session_id = (M._ghost_info[address] or {}).session_id,
-      status = M._spin.addrs[address] and "busy" or "idle",
-      sent = u.up, recv = u.down, ctx_used = u.ctx_used, ctx_total = u.ctx_total,
-    })
+    render_ghost(address)
   end
 
   ---Mark a turn in flight (renders the meter). stop_spinner ends it.
@@ -591,51 +621,6 @@ return function(M)
     local buf = buf_for(address)
     if buf then vim.api.nvim_buf_clear_namespace(buf, assist_ns, 0, -1) end
   end
-
-  ---Render session ghost text on the `{{label: ...}}` line for an address.
-  ---info: { session_id?, status?, sent?, recv?, ctx_used?, ctx_total?, tps? }
-  function M.set_ghost(address, info)
-    M._ghost_info[address] = info
-    local id = M.state.ids[address]
-    local bufnr = M.state.bufnr
-    if not (id and bufnr and vim.api.nvim_buf_is_valid(bufnr)) then return end
-    M.state.stats_ns = M.state.stats_ns or vim.api.nvim_create_namespace("bandleader-stats")
-    local buf_lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-    local row
-    for index, line in ipairs(buf_lines) do
-      if marker_id(line) == id then row = index; break end
-    end
-    if not row then return end
-
-    local status_icon = info.status == "busy" and "● busy"
-      or info.status == "error" and "✗ err"
-      or "✓ idle"
-    local sid = info.session_id
-    local sid_short = sid and (#sid > 8 and sid:sub(-8) or sid) or "…"
-    local ghost = "  " .. sid_short .. " · " .. status_icon
-    if info.sent or info.recv then
-      ghost = ghost .. " · ↑" .. human(info.sent) .. " ↓" .. human(info.recv)
-    end
-    if info.ctx_used and info.ctx_used > 0 then
-      if info.ctx_total and info.ctx_total > 0 then
-        ghost = ghost .. string.format(" · ctx %d%%", math.floor(info.ctx_used / info.ctx_total * 100 + 0.5))
-      else
-        ghost = ghost .. " · ctx " .. human(info.ctx_used)
-      end
-    end
-    if info.tps and info.tps > 0 then
-      ghost = ghost .. " · " .. math.floor(info.tps + 0.5) .. "t/s"
-    end
-
-    M.state.stats_marks[id] = vim.api.nvim_buf_set_extmark(bufnr, M.state.stats_ns, row - 1, 0, {
-      id = M.state.stats_marks[id],
-      virt_text = { { ghost, "Comment" } },
-      virt_text_pos = "eol",
-    })
-  end
-
-  -- Back-compat alias so callers using old name still work.
-  M.set_stats = M.set_ghost
 
   -- ── turn-marker color coding ──────────────────────────────────────────────
   -- Tint the `--- user ---` / `--- assistant ---` lines in distinct accent
@@ -836,7 +821,7 @@ return function(M)
     -- Buffers are recreated on the next build, so their per-buffer caches must
     -- reset too — otherwise the write-once header guard skips the fresh buffers
     -- and the `## title / Goal / Agent / Skill` header never re-renders.
-    M._header_cache, M._ghost_info, M._usage, M._attachments = {}, {}, {}, {}
+    M._header_cache, M._usage, M._totals, M._attachments = {}, {}, {}, {}
   end
 
   ---Re-open / focus the detail split for the marker under the cursor.
@@ -861,7 +846,8 @@ return function(M)
       group = group,
       buffer = bufnr,
       callback = function()
-        M.sync()
+        -- Re-read the frontmatter on save so newly-added repos/nodes are picked up.
+        if M.rescan then M.rescan() else M.sync() end
       end,
     })
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {

@@ -23,3 +23,16 @@ T.test("resolve_node returns nil cwd for an unknown repo", function()
   T.is_nil(n.repo_config)
   T.is_nil(n.cwd)
 end)
+
+T.test("rescan re-reads the frontmatter so a newly-added repo appears (save-to-rebuild)", function()
+  M.state.bufnr = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(M.state.bufnr, 0, -1, false, {
+    "---", "bandleader: x", "repos:", "  ypf: ~/ydev/ypf", "---", "ypf",
+  })
+  M.rescan()
+  T.ok(M.state.config.repos.ypf ~= nil, "ypf present after first scan")
+  -- add a repo (as a save would) and rescan → picked up without a full rebuild
+  vim.api.nvim_buf_set_lines(M.state.bufnr, 4, 4, false, { "  nimbus: ~/ydev/nimbus" })
+  M.rescan()
+  T.ok(M.state.config.repos.nimbus ~= nil, "newly-added repo picked up on rescan")
+end)

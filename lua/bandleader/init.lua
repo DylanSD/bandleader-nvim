@@ -116,7 +116,7 @@ require("bandleader.core.worktree")(M) -- diff / changed-files / lazygit / attac
 -- ── build ─────────────────────────────────────────────────────────────────────
 
 ---Build a config from the inline `repos:` block in the .ccw frontmatter.
-local function make_config(doc)
+function M.make_config(doc)
   local config = {
     name = doc.bandleader or "bandleader",
     repos = {},
@@ -127,6 +127,17 @@ local function make_config(doc)
     table.insert(config.repo_order, repo_name)
   end
   return config
+end
+
+---Re-read the working doc's frontmatter + tree and rescan markers, WITHOUT tearing
+---down the detail pane. Triggered on save so newly-added `repos:` / nodes appear.
+function M.rescan()
+  local bufnr = M.state.bufnr
+  if not (bufnr and vim.api.nvim_buf_is_valid(bufnr)) then return end
+  local doc = cdoc.parse(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
+  M.state.doc = doc
+  M.state.config = M.make_config(doc)
+  M.sync()
 end
 
 ---Read the working doc and stand up the UI.
@@ -148,7 +159,7 @@ function M.build()
   M.flush_all()
   M.reset_detail()
   M.state.bufnr = bufnr
-  M.state.config = make_config(doc)
+  M.state.config = M.make_config(doc)
   M.state.doc = doc
   M.attach(bufnr)
 
