@@ -46,3 +46,6 @@ end, vim.tbl_extend("force", opts, { desc = "BandLeader: diff worktree (working 
 vim.keymap.set("n", "<localleader>blF", function()
   require("bandleader").pick_changed()
 end, vim.tbl_extend("force", opts, { desc = "BandLeader: pick changed file in worktree" }))
+vim.keymap.set("n", "<localleader>blG", function()
+  require("bandleader").lazygit()
+end, vim.tbl_extend("force", opts, { desc = "BandLeader: lazygit in the worktree" }))

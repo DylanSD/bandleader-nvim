@@ -34,3 +34,8 @@ T.test("_parse_changed handles empty inputs", function()
   T.eq(M._parse_changed("", ""), {})
   T.eq(M._parse_changed(nil, nil), {})
 end)
+
+T.test("lazygit warns instead of throwing when not on a node", function()
+  -- No registered node / tree cursor → no worktree to resolve; must not error.
+  T.ok(pcall(M.lazygit), "lazygit should no-op gracefully without a node")
+end)

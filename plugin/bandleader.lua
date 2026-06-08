@@ -54,6 +54,10 @@ vim.api.nvim_create_user_command("BandLeaderChanged", function()
   bandleader().pick_changed()
 end, { desc = "Pick a changed file in the node's worktree (working tree + vs base)" })
 
+vim.api.nvim_create_user_command("BandLeaderGit", function()
+  bandleader().lazygit()
+end, { desc = "Open lazygit rooted at the node's worktree (floating terminal)" })
+
 vim.api.nvim_create_user_command("BandLeaderLog", function()
   require("bandleader.log").open()
 end, { desc = "Open the BandLeader debug log (bandleader://log)" })

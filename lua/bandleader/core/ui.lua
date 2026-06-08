@@ -386,6 +386,9 @@ return function(M)
     vim.keymap.set("n", "<localleader>blF", function()
       if M.pick_changed then M.pick_changed(address_of_buf()) end
     end, { buffer = buf, desc = "BandLeader: pick changed file in worktree" })
+    vim.keymap.set("n", "<localleader>blG", function()
+      if M.lazygit then M.lazygit(address_of_buf()) end
+    end, { buffer = buf, desc = "BandLeader: lazygit in the worktree" })
     return buf
   end
 
@@ -694,8 +697,8 @@ return function(M)
       r("tree", ll .. "blb build · " .. ll .. "blo open · " .. ll .. "blc send · " .. ll .. "blw worktree"),
       r("    ", ll .. "bln node · " .. ll .. "blg branch · " .. ll .. "bla agent · " .. ll .. "bls skill"),
       r("chat", ll .. "blc send · " .. ll .. "blr refresh · " .. ll .. "blk compact · " .. ll .. "blh resync"),
-      r("diff", ll .. "bld vs-main · " .. ll .. "blf worktree · " .. ll .. "blF changed files"),
-      r("cmds", ":BandLeaderBuild · Sync · Send · Worktree · Resync · Diff · Log"),
+      r("git", ll .. "bld vs-main · " .. ll .. "blf worktree · " .. ll .. "blF files · " .. ll .. "blG lazygit"),
+      r("cmds", ":BandLeaderBuild · Sync · Send · Worktree · Resync · Diff · Git · Log"),
     }
     local last = math.max(0, vim.api.nvim_buf_line_count(bufnr) - 1)
     vim.api.nvim_buf_set_extmark(bufnr, help_ns, last, 0, {

@@ -229,6 +229,49 @@ return function(M)
 		end)
 	end
 
+	---Launch lazygit rooted at the node's worktree, without leaving nvim. Prefers
+	---the lazygit.nvim plugin (uses its float config) if installed; otherwise opens
+	---our own floating terminal. Requires the `lazygit` binary on PATH.
+	function M.lazygit(address)
+		local cwd = (address and M.resolve_node(address).cwd) or current_cwd()
+		if not cwd then
+			return vim.notify("BandLeader: put the cursor on a node first", vim.log.levels.WARN)
+		end
+		if vim.fn.executable("lazygit") ~= 1 then
+			return vim.notify("BandLeader: lazygit not found on PATH", vim.log.levels.ERROR)
+		end
+		log.append("lazygit", "open " .. cwd)
+		local ok, lz = pcall(require, "lazygit")
+		if ok and type(lz) == "table" and lz.lazygit then
+			return lz.lazygit(cwd) -- lazygit.nvim: passes -p <cwd> to the binary
+		end
+		-- `-p <cwd>` pins lazygit to the worktree regardless of the terminal's
+		-- inherited cwd (a `cwd` opt alone isn't always honored for term jobs).
+		local cmd = { "lazygit", "-p", cwd }
+		-- Self-contained floating terminal scoped to the worktree.
+		local buf = vim.api.nvim_create_buf(false, true)
+		local cols, rows = vim.o.columns, vim.o.lines
+		local w, h = math.floor(cols * 0.9), math.floor(rows * 0.9)
+		local win = vim.api.nvim_open_win(buf, true, {
+			relative = "editor", width = w, height = h,
+			row = math.floor((rows - h) / 2), col = math.floor((cols - w) / 2),
+			style = "minimal", border = "rounded",
+			title = " lazygit · " .. vim.fn.fnamemodify(cwd, ":t") .. " ",
+		})
+		local function close()
+			if vim.api.nvim_win_is_valid(win) then pcall(vim.api.nvim_win_close, win, true) end
+			if vim.api.nvim_buf_is_valid(buf) then pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
+		end
+		local jobopts = { cwd = cwd, on_exit = vim.schedule_wrap(close) }
+		if vim.fn.has("nvim-0.11") == 1 then
+			jobopts.term = true
+			vim.fn.jobstart(cmd, jobopts)
+		else
+			vim.fn.termopen(cmd, jobopts)
+		end
+		vim.cmd("startinsert")
+	end
+
 	-- ── agent / skill discovery ───────────────────────────────────────────
 	-- opencode reads `.opencode/<kind>/*.md` from the project (walking up to the
 	-- repo root) plus the global `~/.config/opencode/<kind>/`. We read the same
