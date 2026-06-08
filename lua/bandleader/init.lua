@@ -111,6 +111,7 @@ end
 require("bandleader.core.ui")(M)
 require("bandleader.core.session")(M)
 require("bandleader.core.compose")(M)
+require("bandleader.core.worktree")(M) -- diff / changed-files / lazygit / attachments
 
 -- ── build ─────────────────────────────────────────────────────────────────────
 

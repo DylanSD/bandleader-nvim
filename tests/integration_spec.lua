@@ -157,6 +157,42 @@ T.test("history='full' renders the entire transcript including pre-compaction tu
   M.opts.opencode.history = "compacted" -- restore default for other tests
 end)
 
+local function part_with(call, needle)
+  for _, p in ipairs(call.parts) do
+    if p.text and p.text:find(needle, 1, true) then return true end
+  end
+  return false
+end
+
+T.test("header context is injected only when it changes (no per-turn duplication)", function()
+  calls.prompt = {}
+  local ADDR = "ypf/wt/plan/dedup"
+  local buf = T.register_node(M, ADDR, {
+    "## dedup", "Agent: build", "remember: rate limit is 5rps", "",
+    "---", "--- user ---", "", "first question",
+  })
+  vim.api.nvim_set_current_buf(buf)
+  M._register_session(ADDR, SID, DIR)
+  M.send() -- first turn → context included
+  M.send() -- second turn, header unchanged → context omitted
+  T.ok(part_with(calls.prompt[1], "<context>"), "first send carries <context>")
+  T.ok(not part_with(calls.prompt[2], "<context>"), "second send omits unchanged <context>")
+end)
+
+T.test("queued attachments are sent as file parts, then the queue is cleared", function()
+  calls.prompt = {}
+  local ADDR = "ypf/wt/plan/attach"
+  local buf = T.register_node(M, ADDR, { "---", "", "--- user ---", "", "look at this" })
+  vim.api.nvim_set_current_buf(buf)
+  M._register_session(ADDR, SID, DIR)
+  M._attachments[ADDR] = { M._attach_item("/tmp/diagram.png", "Desktop") }
+  M.send()
+  local files = 0
+  for _, p in ipairs(calls.prompt[1].parts) do if p.type == "file" then files = files + 1 end end
+  T.eq(files, 1)
+  T.is_nil(M._attachments[ADDR], "queue cleared after sending")
+end)
+
 -- ── restore the real transport so later specs are unaffected ──────────────
 for k, v in pairs(saved) do oc[k] = v end
 M.opts.opencode.base_url = nil

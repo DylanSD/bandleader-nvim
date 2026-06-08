@@ -322,6 +322,30 @@ return function(M)
   end
 
 
+  -- ── queued attachments (ghost text) ──────────────────────────────────────
+  local attach_ns = vim.api.nvim_create_namespace("bandleader-attach")
+
+  ---Show queued file attachments as ghost text on the trailing user-turn line.
+  function M.decorate_attachments(address)
+    local buf = buf_for(address)
+    if not buf then return end
+    vim.api.nvim_buf_clear_namespace(buf, attach_ns, 0, -1)
+    local list = M._attachments and M._attachments[address]
+    if not list or #list == 0 then return end
+    local names = {}
+    for _, a in ipairs(list) do names[#names + 1] = a.name end
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    local row
+    for i = #lines, 1, -1 do
+      if regions.is_user(lines[i]) then row = i; break end
+    end
+    if not row then return end
+    vim.api.nvim_buf_set_extmark(buf, attach_ns, row - 1, 0, {
+      virt_text = { { "  📎 " .. table.concat(names, " · "), "Comment" } },
+      virt_text_pos = "eol",
+    })
+  end
+
   -- ── buffers / windows ─────────────────────────────────────────────────────
   local function flush_buffer(id)
     local entry = M.state.buffers[id]
@@ -389,6 +413,9 @@ return function(M)
     vim.keymap.set("n", "<localleader>blG", function()
       if M.lazygit then M.lazygit(address_of_buf()) end
     end, { buffer = buf, desc = "BandLeader: lazygit in the worktree" })
+    vim.keymap.set("n", "<localleader>bli", function()
+      if M.pick_attach then M.pick_attach(address_of_buf()) end
+    end, { buffer = buf, desc = "BandLeader: attach files/images to next prompt" })
     return buf
   end
 
@@ -443,6 +470,7 @@ return function(M)
     end
     M.decorate_turns(address)
     M.decorate_header(address)
+    M.decorate_attachments(address)
     M.refresh_winbar(entry.buf)
   end
 
@@ -483,16 +511,14 @@ return function(M)
   end
 
   -- ── live token / context meter ────────────────────────────────────────────
-  -- While a turn is in flight, a single uv timer refreshes a usage readout —
-  -- ↑input ↓output, context %, and tokens/sec — on the node's assistant line
-  -- and in the tree ghost text. Usage is fed by core/session from opencode's
-  -- message token events (M._usage[address]); we render it, not a spinner.
+  -- Event-driven (no polling timer): core/session updates M._usage[address] on
+  -- each streamed delta + step event, then calls M.refresh_tokens(address) to
+  -- repaint the eol readout (↑in ↓out · ctx% · t/s) and the tree ghost from it.
   local SPINNER_FRAMES = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
-  local METER_CAP_MS = 300000 -- auto-stop after 5 min if no idle event arrives
   local assist_ns = vim.api.nvim_create_namespace("bandleader-assist")
-  M._spin = { frame = 1, timer = nil, addrs = {} } -- addrs[address] = start_ms
-  M._ghost_info = {} -- address -> last set_ghost info, for re-render
-  M._usage = M._usage or {} -- address -> { up, down, ctx_used, ctx_total, started }
+  M._spin = { frame = 1, addrs = {} } -- addrs[address] = true while a turn is in flight
+  M._ghost_info = {} -- address -> last set_ghost info (session_id etc.)
+  M._usage = M._usage or {} -- address -> { up, down, chars, ctx_used, ctx_total, started }
 
   function M.spinner_char()
     return SPINNER_FRAMES[M._spin.frame] or SPINNER_FRAMES[1]
@@ -540,28 +566,23 @@ return function(M)
     })
   end
 
-  local function meter_tick()
-    M._spin.frame = (M._spin.frame % #SPINNER_FRAMES) + 1
-    local now = (vim.uv or vim.loop).now()
-    for address, started in pairs(M._spin.addrs) do
-      if now - started > METER_CAP_MS then
-        M.stop_spinner(address)
-      else
-        render_meter(address)
-        if M._ghost_info[address] then M.set_ghost(address, M._ghost_info[address]) end
-      end
-    end
+  ---Repaint the eol meter + tree ghost from M._usage[address]. Called by
+  ---core/session on each token event — cheap (two extmarks), so no polling timer.
+  function M.refresh_tokens(address)
+    render_meter(address)
+    local u = M._usage[address]
+    if not u then return end
+    M.set_ghost(address, {
+      session_id = (M._ghost_info[address] or {}).session_id,
+      status = M._spin.addrs[address] and "busy" or "idle",
+      sent = u.up, recv = u.down, ctx_used = u.ctx_used, ctx_total = u.ctx_total,
+    })
   end
 
-  ---Begin the in-flight meter for an address. Idempotent (resets the timeout).
+  ---Mark a turn in flight (renders the meter). stop_spinner ends it.
   function M.start_spinner(address)
-    M._spin.addrs[address] = (vim.uv or vim.loop).now()
+    M._spin.addrs[address] = true
     render_meter(address)
-    if not M._spin.timer then
-      local uv = vim.uv or vim.loop
-      M._spin.timer = uv.new_timer()
-      M._spin.timer:start(250, 250, vim.schedule_wrap(meter_tick))
-    end
   end
 
   ---Stop the meter and clear the in-buffer readout for an address.
@@ -569,13 +590,6 @@ return function(M)
     M._spin.addrs[address] = nil
     local buf = buf_for(address)
     if buf then vim.api.nvim_buf_clear_namespace(buf, assist_ns, 0, -1) end
-    if not next(M._spin.addrs) and M._spin.timer then
-      pcall(function()
-        M._spin.timer:stop()
-        M._spin.timer:close()
-      end)
-      M._spin.timer = nil
-    end
   end
 
   ---Render session ghost text on the `{{label: ...}}` line for an address.
@@ -696,9 +710,9 @@ return function(M)
       { { "── BandLeader ──────────────────────────────", "NonText" } },
       r("tree", ll .. "blb build · " .. ll .. "blo open · " .. ll .. "blc send · " .. ll .. "blw worktree"),
       r("    ", ll .. "bln node · " .. ll .. "blg branch · " .. ll .. "bla agent · " .. ll .. "bls skill"),
-      r("chat", ll .. "blc send · " .. ll .. "blr refresh · " .. ll .. "blk compact · " .. ll .. "blh resync"),
+      r("chat", ll .. "blc send · " .. ll .. "blr refresh · " .. ll .. "blk compact · " .. ll .. "blh resync · " .. ll .. "bli attach"),
       r("git", ll .. "bld vs-main · " .. ll .. "blf worktree · " .. ll .. "blF files · " .. ll .. "blG lazygit"),
-      r("cmds", ":BandLeaderBuild · Sync · Send · Worktree · Resync · Diff · Git · Log"),
+      r("cmds", ":BandLeaderBuild · Sync · Send · Worktree · Resync · Diff · Git · Attach · Log"),
     }
     local last = math.max(0, vim.api.nvim_buf_line_count(bufnr) - 1)
     vim.api.nvim_buf_set_extmark(bufnr, help_ns, last, 0, {
@@ -819,6 +833,10 @@ return function(M)
       vim.api.nvim_buf_clear_namespace(M.state.bufnr, M.state.stats_ns, 0, -1)
     end
     M.state.buffers, M.state.ids, M.state.detail_win, M.state.current_id, M.state.stats_marks = {}, {}, nil, nil, {}
+    -- Buffers are recreated on the next build, so their per-buffer caches must
+    -- reset too — otherwise the write-once header guard skips the fresh buffers
+    -- and the `## title / Goal / Agent / Skill` header never re-renders.
+    M._header_cache, M._ghost_info, M._usage, M._attachments = {}, {}, {}, {}
   end
 
   ---Re-open / focus the detail split for the marker under the cursor.

@@ -58,6 +58,14 @@ vim.api.nvim_create_user_command("BandLeaderGit", function()
   bandleader().lazygit()
 end, { desc = "Open lazygit rooted at the node's worktree (floating terminal)" })
 
+vim.api.nvim_create_user_command("BandLeaderAttach", function()
+  bandleader().pick_attach()
+end, { desc = "Attach files/images (worktree + Desktop + Downloads) to the node's next prompt" })
+
+vim.api.nvim_create_user_command("BandLeaderAttachClear", function()
+  bandleader().clear_attachments()
+end, { desc = "Clear the node's queued attachments" })
+
 vim.api.nvim_create_user_command("BandLeaderLog", function()
   require("bandleader.log").open()
 end, { desc = "Open the BandLeader debug log (bandleader://log)" })

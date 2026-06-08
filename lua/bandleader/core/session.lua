@@ -16,6 +16,7 @@ return function(M)
   local _id_map = {}        -- sessionId → address
   local _subscribers = {}   -- dir → cancel function
   local _status = {}        -- address → "busy" | "idle" | "error"
+  local _sent = {}          -- address → { skill, ctx } last injected (dedup re-sends)
   local _compacting = {}    -- address → true while a summarize/compact is in flight
   local _pending = {}       -- addresses visited before server was ready
   local _info_timers = {}   -- address → debounce timer for refresh_session_info
@@ -220,7 +221,9 @@ return function(M)
     end
   end
 
-  ---Update the live token/context meter from a message's token usage.
+  ---Fold a message's exact token usage into the live meter. The counts are
+  ---MONOTONIC — exact step totals only correct the running estimate *upward*,
+  ---never overwrite/reset it downward (so the streamed count keeps climbing).
   ---tokens = { input, output, reasoning, cache = { read, write } } (opencode schema).
   local function record_usage(address, info)
     local t = info.tokens
@@ -229,16 +232,13 @@ return function(M)
     local up = (t.input or 0) + (cache.read or 0) + (cache.write or 0)
     local down = (t.output or 0) + (t.reasoning or 0)
     local u = M._usage[address] or {}
-    u.up, u.down = up, down
-    u.ctx_used = up + down
+    u.up = math.max(u.up or 0, up)
+    u.down = math.max(u.down or 0, down)
+    u.ctx_used = u.up + u.down
     u.ctx_total = M.opts.opencode.context_limit
     u.started = u.started or (vim.uv or vim.loop).now()
     M._usage[address] = u
-    M.set_ghost(address, {
-      session_id = (_session_map[address] or {}).id,
-      status = _status[address] or "idle",
-      sent = up, recv = down, ctx_used = u.ctx_used, ctx_total = u.ctx_total,
-    })
+    if M.refresh_tokens then M.refresh_tokens(address) end
   end
 
   -- ── event routing ─────────────────────────────────────────────────────
@@ -321,6 +321,15 @@ return function(M)
         M.api.append_text(addr, delta)
         local pid = props.partID or mid or ""
         _part_text[pid] = (_part_text[pid] or 0) + #delta
+        -- Live output-token estimate (~4 chars/token) from the streamed text;
+        -- session.next.step.ended replaces it with the exact count at each step.
+        local u = M._usage[addr]
+        if u then
+          u.chars = (u.chars or 0) + #delta
+          u.down = math.max(u.down or 0, math.floor(u.chars / 4))
+          u.ctx_used = (u.up or 0) + u.down
+          if M.refresh_tokens then M.refresh_tokens(addr) end
+        end
       end
       return
     end
@@ -332,13 +341,16 @@ return function(M)
 
       if evstatus == "busy" and address then
         _status[address] = "busy"
-        -- Reset the live meter for this turn; token events fill it in.
-        M._usage[address] = { up = 0, down = 0, ctx_used = 0,
+        -- send() seeds a live estimate for our prompts; only initialize here if a
+        -- send didn't (e.g. an externally-driven turn), so we don't wipe it.
+        local u = M._usage[address] or { up = 0, down = 0, chars = 0,
           ctx_total = M.opts.opencode.context_limit, started = (vim.uv or vim.loop).now() }
+        M._usage[address] = u
         -- Open the assistant turn (no-op if send() already did) + start the meter.
         ensure_assistant_turn(address)
         M.start_spinner(address)
-        M.set_ghost(address, { session_id = session_id, status = "busy", sent = 0, recv = 0 })
+        M.set_ghost(address, { session_id = session_id, status = "busy",
+          sent = u.up, recv = u.down, ctx_used = u.ctx_used, ctx_total = u.ctx_total })
 
       elseif evstatus == "idle" and address then
         _status[address] = "idle"
@@ -347,6 +359,7 @@ return function(M)
           -- The turn that just finished was a compaction; rebuild the buffer
           -- from the now-summarized history instead of opening a new user turn.
           _compacting[address] = nil
+          _sent[address] = nil -- summary may drop the skill/context → let them re-inject
           M.resync_session(address)
         else
           M.api.append_text(address, "\n\n" .. regions.USER_MARK .. "\n\n")
@@ -357,6 +370,16 @@ return function(M)
         M.set_ghost(address, { session_id = session_id, status = "idle",
           sent = u.up, recv = u.down, ctx_used = u.ctx_used, ctx_total = u.ctx_total })
         M.refresh_session_info(address)
+      end
+      return
+    end
+
+    if etype == "session.next.step.ended" then
+      -- opencode reports per-step token usage here (not on message.updated).
+      -- This is what drives the ↑in ↓out / ctx meter; it lands as each step ends.
+      local addr = address or (props.assistantMessageID and _msg_addr[props.assistantMessageID])
+      if addr and type(props.tokens) == "table" then
+        record_usage(addr, { tokens = props.tokens })
       end
       return
     end
@@ -416,24 +439,55 @@ return function(M)
       or n.phase
     local model = (M.header_directive and M.header_directive(address, "Model"))
       or M.opts.opencode.model
-    -- Assemble prompt parts: skill instructions, then header context, then the
-    -- user's message. Skill (`Skill:` header directive) is injected as a prefix.
-    local parts = {}
-    local skill = M.render_skill and M.render_skill(address, user_text)
-    if skill then
-      parts[#parts + 1] = { type = "text", text = "<skill>\n" .. skill .. "\n</skill>" }
-    end
+    -- Assemble prompt parts: queued file attachments, then skill, then header
+    -- context, then the user's message. opencode keeps the conversation history,
+    -- so skill/context are re-sent ONLY when they change — repeating them every
+    -- turn just bloats the session (the model already saw them).
+    local files = (M._attachments and M._attachments[address]) or {}
+    local skill_name = M.header_directive and M.header_directive(address, "Skill")
     local ctx = M.header_context and M.header_context(address)
-    if ctx then
+    local prev = _sent[address] or {}
+
+    local parts = {}
+    for _, att in ipairs(files) do
+      parts[#parts + 1] = { type = "file", mime = att.mime, url = att.url, filename = att.name }
+    end
+    local sent_skill = false
+    if skill_name and skill_name ~= prev.skill then
+      local body = M.render_skill and M.render_skill(address, user_text)
+      if body then
+        parts[#parts + 1] = { type = "text", text = "<skill>\n" .. body .. "\n</skill>" }
+        sent_skill = true
+      end
+    end
+    local sent_ctx = ctx ~= nil and ctx ~= prev.ctx
+    if sent_ctx then
       parts[#parts + 1] = { type = "text", text = "<context>\n" .. ctx .. "\n</context>" }
     end
     parts[#parts + 1] = { type = "text", text = user_text }
+    _sent[address] = { skill = skill_name, ctx = ctx } -- remember what's now in the session
+
+    -- Seed a live token estimate for this turn from what we're sending (~4 chars/
+    -- token); the exact input/output land via session.next.step.ended and replace it.
+    local est_chars = 0
+    for _, p in ipairs(parts) do if p.text then est_chars = est_chars + #p.text end end
+    M._usage[address] = {
+      up = math.floor(est_chars / 4), down = 0, chars = 0,
+      ctx_total = M.opts.opencode.context_limit, started = (vim.uv or vim.loop).now(),
+    }
+
     log.append("send", address .. " session=" .. info.id
       .. " agent=" .. tostring(agent) .. " model=" .. tostring(model)
-      .. (skill and "\n[skill present]" or "")
-      .. (ctx and ("\n[ctx] " .. ctx:sub(1, 200)) or "")
+      .. (#files > 0 and ("\n[files] " .. #files) or "")
+      .. (sent_skill and ("\n[skill] " .. skill_name) or "")
+      .. (sent_ctx and ("\n[ctx] " .. ctx:sub(1, 200)) or "")
       .. "\n" .. user_text:sub(1, 800))
     opencode.prompt_async(base_url, info.id, info.dir, parts, agent, model)
+    -- Attachments are one-shot: clear the queue (and its ghost) after sending.
+    if M._attachments and M._attachments[address] then
+      M._attachments[address] = nil
+      if M.decorate_attachments then M.decorate_attachments(address) end
+    end
     -- Show the assistant turn + animated running indicator immediately, before
     -- the SSE busy event round-trips back. The busy handler re-affirms both.
     ensure_assistant_turn(address)
@@ -569,8 +623,10 @@ return function(M)
     end
     -- Clean up status state.
     _status[address] = nil
+    _sent[address] = nil
     _compacting[address] = nil
     M._usage[address] = nil
+    if M._attachments then M._attachments[address] = nil end
     if _info_timers[address] then
       pcall(function() _info_timers[address]:stop(); _info_timers[address]:close() end)
       _info_timers[address] = nil
@@ -687,10 +743,7 @@ return function(M)
       pcall(function() _refresh_timer:stop(); _refresh_timer:close() end)
       _refresh_timer = nil
     end
-    if M._spin and M._spin.timer then
-      pcall(function() M._spin.timer:stop(); M._spin.timer:close() end)
-      M._spin.timer, M._spin.addrs = nil, {}
-    end
+    if M._spin then M._spin.addrs = {} end
     for _, t in pairs(_info_timers) do
       pcall(function() t:stop(); t:close() end)
     end

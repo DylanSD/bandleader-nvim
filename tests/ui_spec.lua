@@ -22,14 +22,12 @@ T.test("spinner_char advances with the frame counter", function()
   T.ok(a ~= b, "expected a different frame char")
 end)
 
-T.test("start_spinner tracks an address; stop_spinner clears it + the timer", function()
+T.test("start_spinner marks an address in flight; stop_spinner clears it", function()
   M._spin.addrs = {}
   M.start_spinner("ypf/wt/plan/x")
-  T.ok(M._spin.addrs["ypf/wt/plan/x"] ~= nil, "address should be tracked")
-  T.ok(M._spin.timer ~= nil, "timer should be running while busy")
+  T.ok(M._spin.addrs["ypf/wt/plan/x"], "address should be marked in flight")
   M.stop_spinner("ypf/wt/plan/x")
   T.is_nil(M._spin.addrs["ypf/wt/plan/x"])
-  T.is_nil(M._spin.timer, "timer should stop once no address is busy")
 end)
 
 T.test("render_help adds a virtual-line cheatsheet, and show_help=false clears it", function()
@@ -45,6 +43,14 @@ T.test("render_help adds a virtual-line cheatsheet, and show_help=false clears i
   M.render_help(buf)
   T.eq(#vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {}), 0)
   M.opts.show_help = true
+end)
+
+T.test("reset_detail clears the header cache so rebuilt buffers re-render headers", function()
+  -- Simulate a prior session: header marked written, then a rebuild.
+  M._header_cache = { ["a/b/c/d"] = { _header_written = true } }
+  M.state.buffers, M.state.detail_win = {}, nil
+  M.reset_detail()
+  T.eq(M._header_cache, {}) -- write-once guard reset → fresh buffers get headers
 end)
 
 T.test("meter_text formats tokens, raw context, and context percentage", function()

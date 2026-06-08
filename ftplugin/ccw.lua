@@ -49,3 +49,6 @@ end, vim.tbl_extend("force", opts, { desc = "BandLeader: pick changed file in wo
 vim.keymap.set("n", "<localleader>blG", function()
   require("bandleader").lazygit()
 end, vim.tbl_extend("force", opts, { desc = "BandLeader: lazygit in the worktree" }))
+vim.keymap.set("n", "<localleader>bli", function()
+  require("bandleader").pick_attach()
+end, vim.tbl_extend("force", opts, { desc = "BandLeader: attach files/images to next prompt" }))

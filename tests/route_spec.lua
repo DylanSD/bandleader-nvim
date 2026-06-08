@@ -62,6 +62,37 @@ T.test("a trailing snapshot after deltas does not double-render", function()
   T.eq(n, 1) -- not "HelloHello"
 end)
 
+T.test("session.next.step.ended updates the token meter (up/down)", function()
+  fresh()
+  M._usage[ADDR] = nil
+  M.route_event({ type = "session.next.step.ended", properties = {
+    sessionID = SID, assistantMessageID = "ma",
+    tokens = { input = 1500, output = 0, reasoning = 0, cache = { read = 200, write = 0 } },
+  } })
+  T.eq(M._usage[ADDR].up, 1700) -- input + cache.read + cache.write
+  M.route_event({ type = "session.next.step.ended", properties = {
+    sessionID = SID, assistantMessageID = "ma",
+    tokens = { input = 1500, output = 420, reasoning = 30, cache = { read = 200, write = 0 } },
+  } })
+  T.eq(M._usage[ADDR].down, 450) -- output + reasoning
+end)
+
+T.test("token counts are monotonic: exact step totals only correct upward", function()
+  fresh()
+  M._usage[ADDR] = { up = 10, down = 0, chars = 0 } -- as send() would seed
+  msg_updated("me", "assistant")
+  delta("pe", "me", string.rep("x", 40)) -- 40 chars ≈ 10 output tokens (estimate)
+  T.eq(M._usage[ADDR].down, 10)
+  -- exact output (7) is LOWER than the estimate → must NOT reset it down to 7;
+  -- exact input (5000, incl. history) is higher → corrects up.
+  M.route_event({ type = "session.next.step.ended", properties = {
+    sessionID = SID, assistantMessageID = "me",
+    tokens = { input = 5000, output = 7, reasoning = 0, cache = { read = 0, write = 0 } },
+  } })
+  T.eq(M._usage[ADDR].down, 10) -- estimate kept (not overwritten downward)
+  T.eq(M._usage[ADDR].up, 5000) -- corrected upward to the real input
+end)
+
 T.test("user-role parts (our own prompt echo) are not rendered", function()
   fresh()
   msg_updated("mu", "user")

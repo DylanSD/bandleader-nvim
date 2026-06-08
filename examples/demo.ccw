@@ -2,8 +2,14 @@
 bandleader: Demo bandleader
 repos:
   ypf: ~/ydev/ypf
+  ypc: ~/ydev/ypc
+  yfwebservices: ~/ydev/yfwebservices
+  yfinancemicroservices: ~/ydev/yfinancemicroservices
   nimbus: ~/ydev/nimbus
 ---
+tickets
+-
+-
 
 ypf
   yfuds_108_loan_issue
@@ -17,6 +23,16 @@ ypf
   yfuds_item_finalize_refactor
     plan
       {{item-redesign: can we track multiple statuses, also expand optimistic locking}}
+yfc
+  main
+    plan
+      {{yfc-main: main community repo}}
+yfwebservices
+  main
+      {{yfwebservices-main: main quotes and charts repo}}
+yfinancemicroservices
+  main
+      {{yfinancemicroservices-main: main gateway for yodlee}}
 nimbus
   ypf_1
     plan
