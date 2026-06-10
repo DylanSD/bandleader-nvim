@@ -6,25 +6,65 @@ repos:
   yfwebservices: ~/ydev/yfwebservices
   yfinancemicroservices: ~/ydev/yfinancemicroservices
   nimbus: ~/ydev/nimbus
-  projects: ~/projects
+  bandleader: ~/projects/bandleader.nvim
+  opencode: ~/projects/opencode
+  neovim: ~/projects/neovim
   usd: ~/usd
 ---
-tickets
--
--
+tickets: https://ouryahoo.atlassian.net/browse/
+- YFUDS-28 :✅
+  - Durable Link Finalization, LINK Webhook
+- YFUDS-195 📥
+  - Prevent historical balance backfill from running multiple times
+- YFUDS-170
+  - Plaid Alerting📅
+- YFUDS-200
+  - Net Worth Performance Improvements📅
+- YFUDS-168
+  - Support update mode📅
+- YFUDS-201
+  - Initial Item State Sync Refactor
+- YFUDS-169
+  - LA Plaid Dashboard
+  - Discuss RDS access via admin service
+- YFUDS-199
+  - Support emoji/unicode for account names
+- YFUDS-29
+  - Review US Institutions Logic
+
+Idea for agent
+ - Always on TODO list in the header.
+ - the response will also tell neovim what to do,
+   - replace this section for this session
+   - update ghost text etc
+ - on write on the left we send the whole thing to the server,
+   - which will parse and take appropriate actions,
+     - create sessions etc
+   - in fact the neovim client shouldn't have to do anything but send the buffers to the server on save right? and then display the results
+ - Astar search through the tool to get it done for each todo and show that.
+ - I also want the right panel to be the context that is synced in the session,
+   - So changing it client side syncs to server, not part of the context exactly
+ - Be able to control the context with some params.... size, etc
+ - Own kotlin service that has:
+   - Websocket, send receive different requests all.
+     - get all sessions in one call
+     - stream pipe that we have constant communications, maybe webhook actually
+     - POST query/prompt, can indicate inline, or chat style, pictues included, async
+     - POST reuqest
 
 ypf
-  yfuds_108_loan_issue
-    plan
-      {{loan-issue: planning the data flow for YFUDS-108 loan calculator}}
-    implementation
-      {{loan-impl: implementing the loan calculator feature}}
   yfuds_28_durable_link
     plan
       {{durable-link: investigating YFUDS-28 durable link design}}
-  yfuds_item_finalize_refactor
+  yfuds_195_idempotent_histbackfill
     plan
-      {{item-redesign: can we track multiple statuses, also expand optimistic locking}}
+      {{yfuds_195-idem-histback: prevent hist backfill}}
+  yfuds_201_initial_sync_refactor
+    plan
+      {{initial-sync-redesign: can we track multiple statuses, also expand optimistic locking}}
+  scratch
+    plan
+      {{ypf-scratch: temp chat}}
 yfc
   main
     plan
@@ -32,6 +72,8 @@ yfc
 yfwebservices
   main
       {{yfwebservices-main: main quotes and charts repo}}
+  YFRTD-147
+      {{yfwebservices-yfrtd-147: token review}}
 yfinancemicroservices
   main
       {{yfinancemicroservices-main: main gateway for yodlee}}

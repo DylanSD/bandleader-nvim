@@ -10,12 +10,12 @@ local saved = {}
 for _, k in ipairs({ "subscribe", "create_session", "get_session", "list_messages", "prompt_async", "summarize" }) do
   saved[k] = oc[k]
 end
-local calls = { prompt = {}, summarize = {} }
+local calls = { prompt = {}, summarize = {}, create = {} }
 local mock_messages = {} -- what list_messages returns (history for hydrate/resync)
 local mock_model = { providerID = "llamacpp", id = "qwen3" }
 
 oc.subscribe = function() return function() end end
-oc.create_session = function(_, _, title, cb) cb({ id = "ses_mock", title = title }, nil) end
+oc.create_session = function(_, _, title, cb) calls.create[#calls.create + 1] = title; cb({ id = "ses_mock", title = title }, nil) end
 oc.get_session = function(_, id, cb) cb({ id = id, model = mock_model }, nil) end
 oc.list_messages = function(_, _, _, cb) cb(mock_messages, nil) end
 oc.prompt_async = function(_, id, _, parts, agent, model)
@@ -25,10 +25,14 @@ oc.summarize = function(_, id, _, provider, model)
   calls.summarize[#calls.summarize + 1] = { id = id, provider = provider, model = model }
 end
 
+-- The worktree must exist on disk (ensure_session now requires it), so use a real temp dir.
+local ROOT = vim.fn.tempname()
+local DIR = ROOT .. "/wt"
+vim.fn.mkdir(DIR, "p")
 M.opts.opencode.base_url = "http://mock"
-M.state.config = { repos = { ypf = { name = "ypf", root = "/tmp/ypf" } } }
+M.state.config = { repos = { ypf = { name = "ypf", root = ROOT } } }
 
-local SID, DIR = "ses_mock", "/tmp/ypf/wt"
+local SID = "ses_mock"
 local function open_node(address, user_text)
   local buf = T.register_node(M, address, { "---", "", "--- user ---", "", user_text or "" })
   vim.api.nvim_set_current_buf(buf)
@@ -191,6 +195,36 @@ T.test("queued attachments are sent as file parts, then the queue is cleared", f
   for _, p in ipairs(calls.prompt[1].parts) do if p.type == "file" then files = files + 1 end end
   T.eq(files, 1)
   T.is_nil(M._attachments[ADDR], "queue cleared after sending")
+end)
+
+T.test("ensure_session refuses to create a session when the worktree doesn't exist", function()
+  calls.create = {}
+  -- "missing-wt" worktree was never created on disk (ROOT/missing-wt absent).
+  T.is_nil(M.ensure_session("ypf/missing-wt/plan/x"))
+  T.eq(#calls.create, 0, "no session should be created without a worktree")
+end)
+
+T.test("detach keeps the session link so a re-added marker reconnects (no new session)", function()
+  calls.create = {}
+  local ADDR = "ypf/wt/plan/reattach"
+  open_node(ADDR, "hi") -- registers session ses_mock + buffer; DIR exists
+  M.detach_session(ADDR) -- marker removed → buffer torn down, mapping KEPT
+  T.register_node(M, ADDR, { "---", "", "--- user ---", "" }) -- marker re-added
+  local info = M.ensure_session(ADDR)
+  T.ok(info and info.id == SID, "reconnected to the same opencode session")
+  T.eq(#calls.create, 0, "no new session created on reconnect")
+end)
+
+T.test("prune_sessions forgets orphaned links (no marker) without deleting opencode data", function()
+  calls.create = {}
+  local ADDR = "ypf/wt/plan/orphan"
+  M._register_session(ADDR, "ses_orphan", DIR)
+  M.state.ids[ADDR] = nil -- orphaned: link exists but no current marker
+  M.prune_sessions()
+  -- link gone → ensure_session must create a NEW session (proves the map entry was dropped)
+  T.register_node(M, ADDR, { "---", "", "--- user ---", "" })
+  M.ensure_session(ADDR)
+  T.eq(#calls.create, 1, "orphaned link pruned → fresh session on next ensure")
 end)
 
 -- ── restore the real transport so later specs are unaffected ──────────────

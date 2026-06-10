@@ -689,21 +689,126 @@ return function(M)
     vim.api.nvim_buf_clear_namespace(bufnr, help_ns, 0, -1)
     if M.opts.show_help == false then return end
     local ll = localleader()
-    local function r(label, body) return { { "  " .. label .. "  ", "Title" }, { body, "Comment" } } end
+    -- One binding per line: keybinding (accent) + a short description (comment).
+    local function hdr(s) return { { "  " .. s, "Title" } } end
+    local function kb(key, desc)
+      return { { "   ", "Comment" }, { string.format("%-6s", ll .. key), "Special" }, { desc, "Comment" } }
+    end
     local lines = {
       { { "", "Comment" } },
       { { "── BandLeader ──────────────────────────────", "NonText" } },
-      r("tree", ll .. "blb build · " .. ll .. "blo open · " .. ll .. "blc send · " .. ll .. "blw worktree"),
-      r("    ", ll .. "bln node · " .. ll .. "blg branch · " .. ll .. "bla agent · " .. ll .. "bls skill"),
-      r("chat", ll .. "blc send · " .. ll .. "blr refresh · " .. ll .. "blk compact · " .. ll .. "blh resync · " .. ll .. "bli attach"),
-      r("git", ll .. "bld vs-main · " .. ll .. "blf worktree · " .. ll .. "blF files · " .. ll .. "blG lazygit"),
-      r("cmds", ":BandLeaderBuild · Sync · Send · Worktree · Resync · Diff · Git · Attach · Log"),
+      hdr("tree"),
+      kb("blb", "build the doc → open the detail pane"),
+      kb("blo", "focus the detail split for this node"),
+      kb("bln", "jump to another node"),
+      kb("blg", "insert a git branch name"),
+      kb("blw", "create the git worktree under the cursor"),
+      kb("bla", "pick the opencode agent for this node"),
+      kb("bls", "pick a skill to inject into the prompt"),
+      hdr("chat (right pane)"),
+      kb("blc", "send this turn to the agent"),
+      kb("blr", "refresh the session info header"),
+      kb("blk", "compact / summarize the session"),
+      kb("blh", "resync the buffer from the session"),
+      kb("bli", "attach files / images to the next prompt"),
+      hdr("git (worktree)"),
+      kb("bld", "diff the worktree vs main (Diffview)"),
+      kb("blf", "diff the working tree (uncommitted)"),
+      kb("blF", "pick a changed file to open"),
+      kb("blG", "open lazygit in the worktree"),
     }
     local last = math.max(0, vim.api.nvim_buf_line_count(bufnr) - 1)
     vim.api.nvim_buf_set_extmark(bufnr, help_ns, last, 0, {
       virt_lines = lines,
       virt_lines_above = false,
     })
+  end
+
+  -- ── worktree status ghost: created? + branch/base ────────────────────────
+  local wt_ns = vim.api.nvim_create_namespace("bandleader-worktree")
+  M._wt_status = M._wt_status or {} -- cwd -> { created, branch, base, ahead }
+
+  ---Visit every worktree line (depth 1) in the tree, skipping the frontmatter
+  ---`repos:` block, yielding (row, repo, worktree, cwd).
+  local function iter_worktrees(fn)
+    local bufnr = M.state.bufnr
+    if not (bufnr and vim.api.nvim_buf_is_valid(bufnr) and M.state.config) then return end
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    local in_frontmatter, seen_fence, repo = false, false, nil
+    for row, line in ipairs(lines) do
+      local trimmed = vim.trim(line)
+      if trimmed == "---" then
+        in_frontmatter = not seen_fence
+        seen_fence = true
+      elseif trimmed ~= "" and not in_frontmatter then
+        local indent = #(line:match("^%s*") or "")
+        if indent == 0 then
+          repo = trimmed:match("^(%S+)")
+        elseif indent == 2 and repo and not marker_id(line) then
+          local wt = trimmed:match("^(%S+)")
+          local rc = M.state.config.repos[repo]
+          if rc and rc.root and wt then
+            fn(row, repo, wt, vim.fs.joinpath(rc.root, wt))
+          end
+        end
+      end
+    end
+  end
+
+  ---Paint each worktree line with an eol ghost from the cached status:
+  ---`✓ <base>` (on the base branch), `✓ <branch> ⇢ <base> ↑N` (feature branch),
+  ---or `○ not created`. Cheap (cache read only) — safe to call from decorate_tree.
+  function M.render_worktrees()
+    local bufnr = M.state.bufnr
+    if not (bufnr and vim.api.nvim_buf_is_valid(bufnr)) then return end
+    vim.api.nvim_buf_clear_namespace(bufnr, wt_ns, 0, -1)
+    iter_worktrees(function(row, _, _, cwd)
+      local st = M._wt_status[cwd]
+      local text, hl
+      if st == nil then
+        text, hl = "…", "BandLeaderWtReady"
+      elseif not st.created then
+        text, hl = "○ not created", "BandLeaderWtMissing"
+      else
+        local base = st.base or "?"
+        if st.branch and st.branch ~= base then
+          text = "✓ " .. st.branch .. " ⇢ " .. base
+          if st.ahead and st.ahead > 0 then text = text .. " ↑" .. st.ahead end
+        else
+          text = "✓ " .. base
+        end
+        hl = "BandLeaderWtReady"
+      end
+      vim.api.nvim_buf_set_extmark(bufnr, wt_ns, row - 1, 0, {
+        virt_text = { { "   " .. text, hl } },
+        virt_text_pos = "eol",
+      })
+    end)
+  end
+
+  ---Refresh the worktree-status cache via git (async), then re-render. The dir
+  ---existing flips created on/off; for created worktrees we read the branch and
+  ---how far ahead of the base branch it is. Called on sync (build/save/worktree add).
+  function M.scan_worktrees()
+    local base_default = (M.opts and M.opts.diff_base) or "main"
+    iter_worktrees(function(_, _, _, cwd)
+      if vim.fn.isdirectory(cwd) ~= 1 then
+        M._wt_status[cwd] = { created = false }
+        return
+      end
+      vim.system({ "git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD" }, { text = true }, function(b)
+        local branch = vim.trim(b.stdout or "")
+        vim.system({ "git", "-C", cwd, "rev-list", "--count", base_default .. "..HEAD" }, { text = true }, function(r)
+          local base, ahead = base_default, tonumber(vim.trim(r.stdout or "")) or 0
+          if r.code ~= 0 then -- base branch absent here → just show the branch
+            base, ahead = (branch ~= "" and branch) or base_default, 0
+          end
+          M._wt_status[cwd] = { created = true, branch = branch ~= "" and branch or nil, base = base, ahead = ahead }
+          vim.schedule(function() M.render_worktrees() end)
+        end)
+      end)
+    end)
+    M.render_worktrees() -- paint cached state (…/not-created) now; async fills in
   end
 
   -- ── tree decoration: per-depth icons + colors ────────────────────────────
@@ -716,6 +821,8 @@ return function(M)
       BandLeaderWorktree = "Function",
       BandLeaderPhase = "Type",
       BandLeaderNode = "String",
+      BandLeaderWtReady = "Comment",
+      BandLeaderWtMissing = "WarningMsg",
     }
     for group, link in pairs(defaults) do
       pcall(vim.api.nvim_set_hl, 0, group, { link = link, default = true })
@@ -764,6 +871,7 @@ return function(M)
       end
     end
     M.render_help(bufnr)
+    M.render_worktrees()
   end
 
   ---Scan the doc for `{{label: ...}}` markers and stand up a chat buffer for each.
@@ -802,6 +910,7 @@ return function(M)
     end
 
     M.decorate_tree()
+    if M.scan_worktrees then M.scan_worktrees() end
     return count
   end
 
@@ -822,6 +931,7 @@ return function(M)
     -- reset too — otherwise the write-once header guard skips the fresh buffers
     -- and the `## title / Goal / Agent / Skill` header never re-renders.
     M._header_cache, M._usage, M._totals, M._attachments = {}, {}, {}, {}
+    M._wt_status = {}
   end
 
   ---Re-open / focus the detail split for the marker under the cursor.

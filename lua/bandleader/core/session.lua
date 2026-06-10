@@ -20,6 +20,7 @@ return function(M)
   local _compacting = {}    -- address → true while a summarize/compact is in flight
   local _pending = {}       -- addresses visited before server was ready
   local _info_timers = {}   -- address → debounce timer for refresh_session_info
+  local _info_coalesce = {} -- address → { last_call, count, last_logged } for debounced GET coalescing
   local _part_text = {}     -- part_id → #bytes already appended (snapshot dedup)
   local _msg_role = {}      -- messageID → "user" | "assistant" (from message.updated)
   local _msg_addr = {}      -- messageID → address (so parts route even w/o sessionID)
@@ -126,7 +127,11 @@ return function(M)
     end
     opencode.list_messages(base_url, id, dir, function(msgs, err)
       if err or not msgs then return end
-      M.render_history(address, msgs)
+      local count = type(msgs) == "table" and #msgs or 0
+      log.append("hydrate", address .. " messages=" .. count .. (count > 0 and " (rendering)" or " (empty)"))
+      if count > 0 then
+        M.render_history(address, msgs)
+      end
     end)
   end
 
@@ -144,10 +149,16 @@ return function(M)
       if err then
         return vim.notify("BandLeader: resync failed: " .. err, vim.log.levels.WARN)
       end
-      if M.render_history(address, msgs) then
-        vim.notify("BandLeader: resynced buffer from opencode session", vim.log.levels.INFO)
+      local count = type(msgs) == "table" and #msgs or 0
+      log.append("resync", address .. " messages=" .. count .. (count > 0 and " (rendering)" or " (empty)"))
+      if count > 0 then
+        if M.render_history(address, msgs) then
+          vim.notify("BandLeader: resynced buffer from opencode session", vim.log.levels.INFO)
+        else
+          vim.notify("BandLeader: resync completed but no changes", vim.log.levels.INFO)
+        end
       else
-        vim.notify("BandLeader: session has no messages", vim.log.levels.INFO)
+        vim.notify("BandLeader: resync found no messages", vim.log.levels.INFO)
       end
     end)
   end
@@ -161,18 +172,24 @@ return function(M)
       return nil
     end
 
-    if _session_map[address] then
-      local info = _session_map[address]
-      ensure_subscribe(base_url, info.dir)
-      -- Persisted session (e.g. after a restart): pull its history into the
-      -- empty buffer. hydrate() is a no-op once the buffer already has content.
-      hydrate(base_url, info.id, info.dir, address)
-      return info
+    -- The worktree directory must EXIST before we touch opencode — creating a
+    -- session (or subscribing) against a missing dir breaks the pipeline. Require
+    -- the worktree to be created first (<localleader>blw / :BandLeaderWorktree).
+    local existing = _session_map[address]
+    local dir = existing and existing.dir or (M.resolve_node(address) or {}).cwd
+    if not dir then return nil end
+    if vim.fn.isdirectory(dir) ~= 1 then
+      log.append("session", "worktree missing for " .. address .. " (" .. dir .. ") — not creating a session")
+      return nil
     end
 
-    local n = M.resolve_node(address)
-    local dir = n.cwd
-    if not dir then return nil end
+    if existing then
+      ensure_subscribe(base_url, existing.dir)
+      -- Persisted session (e.g. after a restart): pull its history into the
+      -- empty buffer. hydrate() is a no-op once the buffer already has content.
+      hydrate(base_url, existing.id, existing.dir, address)
+      return existing
+    end
 
     -- create_session uses vim.fn.systemlist (synchronous), so the callback fires
     -- before create_session returns. Read _session_map after the call.
@@ -338,6 +355,10 @@ return function(M)
       local info = address and _session_map[address]
       local session_id = info and info.id
 
+      if evstatus then
+        log.append("status", (address or tostring(session_id)) .. " " .. evstatus)
+      end
+
       if evstatus == "busy" and address then
         _status[address] = "busy"
         -- send() seeds a live estimate for our prompts; only initialize here if a
@@ -379,6 +400,23 @@ return function(M)
       return
     end
 
+    if etype == "session.error" then
+      -- Surface errors from opencode (bad agent, missing model, etc.) as
+      -- a user-visible notification so the user knows something went wrong
+      -- instead of getting silent silence.
+      local err = props.error or {}
+      local msg = err.data and err.data.message or err.message or tostring(err.name or "Unknown error")
+      local sid = sid_from_event(event)
+      local addr = _id_map[sid]
+      local session_ref = addr and ("addr=" .. addr .. " sid=" .. sid) or ("sid=" .. sid)
+      log.append("error", "[session.error] " .. msg .. " (" .. session_ref .. ")")
+      if addr then _status[addr] = "error" end
+      if type(msg) == "string" and msg ~= "" then
+        vim.notify("BandLeader: " .. msg, vim.log.levels.ERROR)
+      end
+      return
+    end
+
     if etype == "session.updated" then
       local upd_sid = props.id or (props.session and props.session.id)
       local upd_addr = upd_sid and _id_map[upd_sid]
@@ -404,6 +442,14 @@ return function(M)
         vim.log.levels.WARN)
     end
     local n = M.resolve_node(address)
+    -- The worktree must exist before a session is created/used.
+    if n.cwd and vim.fn.isdirectory(n.cwd) ~= 1 then
+      log.append("send", "skip: worktree not created for " .. address .. " (" .. n.cwd .. ")")
+      return vim.notify(
+        "BandLeader: worktree not created — run <localleader>blw (:BandLeaderWorktree) on '"
+          .. tostring(n.worktree) .. "' first",
+        vim.log.levels.WARN)
+    end
     local info = M.ensure_session(address)
     if not info or not info.id then
       log.append("send", "skip: session not ready for " .. address)
@@ -555,7 +601,32 @@ return function(M)
       end
     end
 
-    local choice = M.confirm("git worktree add  " .. path .. "   (branch '" .. worktree .. "')")
+    -- Always fetch FIRST, so a branch that only exists on the remote is seen
+    -- before we decide whether to reuse it or branch fresh.
+    vim.notify("BandLeader: fetching " .. repo .. " …")
+    vim_api.git(anchor, { "fetch", "--all", "--prune", "--quiet" })
+
+    -- Prefer an existing branch named after the worktree (local, then remote).
+    local from
+    if ref_exists("refs/heads/" .. worktree) then
+      from = worktree
+    elseif ref_exists("refs/remotes/origin/" .. worktree) then
+      from = worktree -- `worktree add <path> <name>` DWIMs a local branch tracking origin/<name>
+    end
+
+    -- Otherwise pick a base to branch off (first existing of these).
+    local base
+    if not from then
+      base = "HEAD"
+      for _, candidate in ipairs({ "origin/main", "origin/master", "main", "master" }) do
+        local ref = candidate:match("^origin/") and ("refs/remotes/" .. candidate) or ("refs/heads/" .. candidate)
+        if ref_exists(ref) then base = candidate; break end
+      end
+    end
+
+    local choice = M.confirm(from
+      and ("git worktree add  " .. path .. "   (check out existing branch '" .. worktree .. "')")
+      or ("git worktree add -b " .. worktree .. "  " .. path .. "   (new branch off " .. base .. ")"))
     if choice ~= "yes" and choice ~= "always" then
       return
     end
@@ -564,59 +635,33 @@ return function(M)
       vim_api.delete(path, "d")
     end
 
-    vim.notify("BandLeader: fetching + creating worktree '" .. worktree .. "' …")
-    vim_api.git(anchor, { "fetch", "--all", "--quiet" })
-
     local code, out
-    if ref_exists("refs/heads/" .. worktree) or ref_exists("refs/remotes/origin/" .. worktree) then
-      code, out = vim_api.git(anchor, { "worktree", "add", path, worktree })
+    if from then
+      code, out = vim_api.git(anchor, { "worktree", "add", path, from })
     else
-      local base = "HEAD"
-      for _, candidate in ipairs({ "origin/main", "origin/master", "main", "master" }) do
-        local ref = candidate:match("^origin/") and ("refs/remotes/" .. candidate) or ("refs/heads/" .. candidate)
-        if ref_exists(ref) then
-          base = candidate
-          break
-        end
-      end
       code, out = vim_api.git(anchor, { "worktree", "add", "-b", worktree, path, base })
     end
     if code ~= 0 then
       return vim.notify("BandLeader: worktree add failed —\n" .. out, vim.log.levels.ERROR)
     end
-    vim.notify("BandLeader: worktree '" .. worktree .. "' ready at " .. path)
+    vim.notify("BandLeader: worktree '" .. worktree .. "' ready at " .. path
+      .. (from and "  (existing branch)" or ("  (new branch off " .. base .. ")")))
     M.sync()
   end
 
   -- ── detach (marker deleted from .ccw) ────────────────────────────────
 
-  ---Tear down the opencode session and node buffer for a removed marker.
+  ---Detach a removed marker's node: tear down the buffer + live turn state, but
+  ---KEEP the address→session mapping (and opencode's data) so re-adding the marker
+  ---reconnects to the same session. Orphaned mappings are cleared via prune_sessions.
   function M.detach_session(address)
     load_session_map()
-    local info = _session_map[address]
-    if info then
-      local base_url = M.opts.opencode.base_url
-      if base_url and info.id then
-        opencode.delete_session(base_url, info.id)
-      end
-      _session_map[address] = nil
-      _id_map[info.id] = nil
-      save_session_map()
-      -- Cancel SSE subscription only if no other sessions on the same dir.
-      local dir_used = false
-      for _, other in pairs(_session_map) do
-        if other.dir == info.dir then dir_used = true; break end
-      end
-      if not dir_used and _subscribers[info.dir] then
-        pcall(_subscribers[info.dir])
-        _subscribers[info.dir] = nil
-      end
-    end
-    -- Clean up status state.
+    -- Clear transient per-turn state (NOT the session mapping).
     _status[address] = nil
     _sent[address] = nil
     _compacting[address] = nil
     M._usage[address] = nil
+    M._totals[address] = nil
     if M._attachments then M._attachments[address] = nil end
     if _info_timers[address] then
       pcall(function() _info_timers[address]:stop(); _info_timers[address]:close() end)
@@ -631,25 +676,74 @@ return function(M)
       pcall(vim.api.nvim_buf_delete, entry.buf, { force = true })
     end
     if id then M.state.buffers[id] = nil end
+    -- Cancel the dir's SSE only if no VISIBLE node still uses it (the mapping is
+    -- kept, so a future re-add re-subscribes via ensure_session).
+    local info = _session_map[address]
+    if info then
+      local dir_used = false
+      for _, e in pairs(M.state.buffers) do
+        if (M.resolve_node(e.address) or {}).cwd == info.dir then dir_used = true; break end
+      end
+      if not dir_used and _subscribers[info.dir] then
+        pcall(_subscribers[info.dir])
+        _subscribers[info.dir] = nil
+      end
+    end
+  end
+
+  ---Delete the current node's opencode session (both locally and on the server),
+  ---then clear the buffer so a fresh session is created on next send.
+  function M.delete_session()
+    local address = M.target_address()
+    load_session_map()
+    local info = address and _session_map[address]
+    local base_url = M.opts.opencode.base_url
+    if not (info and info.id) then
+      log.append("delete", "no session for " .. tostring(address))
+      return vim.notify("BandLeader: no session for this node", vim.log.levels.WARN)
+    end
+    log.append("delete", "confirmed for " .. address .. " id=" .. info.id)
+    local choice = M.confirm("delete opencode session for " .. address .. " (id=" .. info.id .. ")")
+    if choice ~= "yes" and choice ~= "always" then
+      log.append("delete", "cancelled by user")
+      return
+    end
+    log.append("delete", "deleting " .. address .. " id=" .. info.id)
+    if base_url then
+      opencode.delete_session(base_url, info.id)
+    end
+    -- Tear down local state + cancel SSE for this dir.
+    M.detach_session(address)
+    _session_map[address] = nil
+    _id_map[info.id] = nil
+    save_session_map()
+    -- Re-open a blank user turn so the buffer is ready for a fresh session.
+    M.api.set(address, { regions.USER_MARK, "" })
+    if M.decorate_turns then M.decorate_turns(address) end
+    log.append("delete", "completed for " .. address)
+    vim.notify("BandLeader: session deleted — next send will create a fresh one", vim.log.levels.INFO)
+  end
+
+  ---Forget the local links for orphaned sessions — those in our index with no
+  ---current marker. Local-only: opencode keeps every session and its transcript.
+  function M.prune_sessions()
+    load_session_map()
+    local removed = 0
+    for addr, info in pairs(_session_map) do
+      if not M.state.ids[addr] then
+        _session_map[addr] = nil
+        _id_map[info.id] = nil
+        removed = removed + 1
+      end
+    end
+    if removed > 0 then save_session_map() end
+    vim.notify("BandLeader: pruned " .. removed .. " orphaned session link(s) — opencode data kept",
+      vim.log.levels.INFO)
   end
 
   -- ── session info refresh ─────────────────────────────────────────────
-
-  local _refresh_timer = nil
-
-  ---Start a 60-second background timer that refreshes all active session headers.
-  local function start_refresh_timer()
-    if _refresh_timer then return end
-    local uv = vim.uv or vim.loop
-    _refresh_timer = uv.new_timer()
-    _refresh_timer:start(60000, 60000, function()
-      vim.schedule(function()
-        for address in pairs(_session_map) do
-          M.refresh_session_info(address)
-        end
-      end)
-    end)
-  end
+  -- Session info (tokens, title, cost) is updated via SSE events (session.updated,
+  -- session.next.step.ended, session.status→idle). No polling timer needed.
 
   -- ── reconnect on build ────────────────────────────────────────────────
 
@@ -680,7 +774,6 @@ return function(M)
         M.ensure_session(address)
       end
     end
-    start_refresh_timer()
   end
 
   ---Fetch the opencode session summary and write it into the node buffer header.
@@ -720,6 +813,10 @@ return function(M)
   function M.refresh_session_info(address)
     if not address then return end
     local uv = vim.uv or vim.loop
+    local co = _info_coalesce[address]
+    if not co then co = { last_call = 0, count = 0, last_logged = 0 } _info_coalesce[address] = co end
+    co.count = co.count + 1
+    co.last_call = uv.now()
     local t = _info_timers[address]
     if t then pcall(function() t:stop(); t:close() end) end
     t = uv.new_timer()
@@ -727,25 +824,29 @@ return function(M)
     t:start(250, 0, vim.schedule_wrap(function()
       pcall(function() t:stop(); t:close() end)
       if _info_timers[address] == t then _info_timers[address] = nil end
+      local c = _info_coalesce[address]
+      _info_coalesce[address] = nil
+      if c and c.count > 1 then
+        log.append("refresh_session_info", address .. " coalesced " .. c.count .. " calls → 1 fetch")
+      else
+        log.append("refresh_session_info", address .. " fetch")
+      end
       fetch_session_info(address)
     end))
   end
 
   -- ── lifecycle cleanup ─────────────────────────────────────────────────
 
-  ---Stop all SSE subscriptions, timers (refresh + spinner), and kill opencode serve.
+  ---Stop all SSE subscriptions, timers (debounce + spinner), and kill opencode serve.
   function M.cleanup()
     for _, cancel in pairs(_subscribers) do pcall(cancel) end
     _subscribers = {}
-    if _refresh_timer then
-      pcall(function() _refresh_timer:stop(); _refresh_timer:close() end)
-      _refresh_timer = nil
-    end
     if M._spin then M._spin.addrs = {} end
     for _, t in pairs(_info_timers) do
       pcall(function() t:stop(); t:close() end)
     end
     _info_timers = {}
+    _info_coalesce = {}
     opencode.reset()
   end
 

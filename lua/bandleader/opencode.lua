@@ -132,7 +132,7 @@ end
 
 -- ── HTTP helpers (curl via vim.system) ───────────────────────────────────────
 
-local function curl(url, method, body, timeout)
+local function curl(url, method, body, timeout, tag)
   timeout = timeout or HTTP_TIMEOUT
   -- curl -m is in SECONDS; our timeouts are in ms.
   local args = { "curl", "-s", "-m", tostring(math.max(1, math.floor(timeout / 1000))) }
@@ -146,7 +146,9 @@ local function curl(url, method, body, timeout)
   -- Print the HTTP status on a trailing line so it can be logged without
   -- polluting the JSON body returned to callers.
   vim.list_extend(args, { "-w", "\n__status__:%{http_code}", url })
-  log.append("http→", (method or "GET") .. " " .. url .. (body and ("\n" .. body:sub(1, 600)) or ""))
+  local direction = method and ("http→-" .. tag) or ("http←-" .. tag)
+  local resp_direction = "http←-" .. tag
+  log.append(direction, (method or "GET") .. " " .. url .. (body and ("\n" .. body:sub(1, 600)) or ""))
   local lines = vim.fn.systemlist(args)
   local status = "?"
   if lines[#lines] and tostring(lines[#lines]):match("^__status__:") then
@@ -154,7 +156,7 @@ local function curl(url, method, body, timeout)
     lines[#lines] = nil
   end
   local resp = table.concat(lines, "\n")
-  log.append("http←", "[" .. status .. "] " .. (resp ~= "" and resp:sub(1, 600) or "(empty)"))
+  log.append(resp_direction, "[" .. status .. "] " .. (resp ~= "" and resp:sub(1, 600) or "(empty)"))
   return lines
 end
 
@@ -162,7 +164,7 @@ end
 function M.create_session(base_url, dir, title, cb)
   local url = base_url .. "/session?directory=" .. vim.fn.fnameescape(dir)
   local body = vim.json.encode({ title = title })
-  local lines = curl(url, "POST", body)
+  local lines = curl(url, "POST", body, nil, "create_session")
   if not lines or #lines == 0 then
     return cb(nil, "empty response")
   end
@@ -177,16 +179,17 @@ end
 ---parts: array of {type, text} objects.  agent, model: optional top-level fields.
 function M.prompt_async(base_url, session_id, dir, parts, agent, model)
   local url = base_url .. "/session/" .. session_id .. "/prompt_async?directory=" .. vim.fn.fnameescape(dir)
-  local body = { parts = parts or { { type = "text", text = "send" } } }
+  local body = { parts = parts or { { type = "text", text = "send" } }, stream = true }
   if agent then body.agent = agent end
-  if model then body.model = model end
-  curl(url, "POST", vim.json.encode(body))
+  -- Don't send model here; opencode uses the session's existing model. Model can only
+  -- be changed via summarize (which has provider) or by creating a new session.
+  curl(url, "POST", vim.json.encode(body), nil, "prompt_async")
 end
 
 ---List messages for a session. cb(messages_table, err).
 function M.list_messages(base_url, session_id, dir, cb)
   local url = base_url .. "/session/" .. session_id .. "/message?directory=" .. vim.fn.fnameescape(dir)
-  local lines = curl(url, "GET")
+  local lines = curl(url, "GET", nil, nil, "list_messages")
   if not lines or #lines == 0 then
     return cb(nil, "empty response")
   end
@@ -202,13 +205,13 @@ end
 ---emits busy/idle SSE events as it works.
 function M.summarize(base_url, session_id, dir, provider, model)
   local url = base_url .. "/session/" .. session_id .. "/summarize?directory=" .. vim.fn.fnameescape(dir)
-  curl(url, "POST", vim.json.encode({ providerID = provider, modelID = model }))
+  curl(url, "POST", vim.json.encode({ providerID = provider, modelID = model }), nil, "summarize")
 end
 
 ---Fetch a single session by ID. cb(session_table, err).
 function M.get_session(base_url, session_id, cb)
   local url = base_url .. "/session/" .. session_id
-  local lines = curl(url, "GET")
+  local lines = curl(url, "GET", nil, nil, "get_session")
   if not lines or #lines == 0 then return cb(nil, "empty response") end
   local ok, data = pcall(vim.json.decode, table.concat(lines, "\n"))
   if not ok then return cb(nil, "bad JSON") end
@@ -261,7 +264,11 @@ function M.subscribe(base_url, dir, on_event)
               -- Per-token delta events would flood the log; skip logging them
               -- (they're still processed below and reflected as "render" lines).
               if event.type ~= "message.part.delta" then
-                log.append("sse", json:sub(1, 600))
+                if event.type == "server.connected" then
+                  log.append("connected", json:sub(1, 600))
+                elseif event.type ~= "server.heartbeat" then
+                  log.append("sse", json:sub(1, 600))
+                end
               end
               on_event(event)
             end

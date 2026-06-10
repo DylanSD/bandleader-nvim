@@ -18,6 +18,18 @@ T.test("resolve_node splits the address and resolves repo cwd", function()
   T.eq(n.agent_config, { agent = "planner" })
 end)
 
+T.test("resolve_node keeps slashes in the worktree (branch) name intact", function()
+  -- `feature/login` is a valid git branch; git nests it as a dir. The address
+  -- ypf/feature/login/plan/discussion must still resolve worktree=feature/login.
+  local n = M.resolve_node("ypf/feature/login/plan/discussion")
+  T.eq(n.repo, "ypf")
+  T.eq(n.worktree, "feature/login")
+  T.eq(n.phase, "plan")
+  T.eq(n.node, "discussion")
+  T.eq(n.cwd, "/tmp/ypf/feature/login") -- not truncated to /tmp/ypf/feature
+  T.eq(n.agent_config, { agent = "planner" }) -- phase still maps correctly
+end)
+
 T.test("resolve_node returns nil cwd for an unknown repo", function()
   local n = M.resolve_node("nope/wt/plan/x")
   T.is_nil(n.repo_config)

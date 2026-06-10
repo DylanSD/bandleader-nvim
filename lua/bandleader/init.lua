@@ -43,18 +43,27 @@ M.state = {
 }
 
 ---Split an address into its parts + resolved repo/agent config + worktree cwd.
+---The address is repo/worktree/phase/node, but a worktree (= git branch) name may
+---itself contain slashes (e.g. `feature/login`), which git stores as a nested dir.
+---So anchor from both ends — repo first, node last, phase second-last — and let the
+---worktree absorb everything in between. (Node is always a slug; phase is one token.)
 function M.resolve_node(address)
   local parts = vim.split(address, "/", { plain = true })
-  local repo_config = M.state.config and M.state.config.repos[parts[1]]
+  local repo = parts[1]
+  local node = parts[#parts]
+  local phase = #parts >= 3 and parts[#parts - 1] or nil
+  local worktree = #parts >= 4 and table.concat({ unpack(parts, 2, #parts - 2) }, "/")
+    or parts[2]
+  local repo_config = M.state.config and M.state.config.repos[repo]
   return {
     address = address,
-    repo = parts[1],
-    worktree = parts[2],
-    phase = parts[3],
-    node = parts[4],
+    repo = repo,
+    worktree = worktree,
+    phase = phase,
+    node = node,
     repo_config = repo_config,
-    agent_config = repo_config and repo_config.agents and repo_config.agents[parts[3]],
-    cwd = repo_config and vim.fs.joinpath(repo_config.root, parts[2]) or nil,
+    agent_config = repo_config and repo_config.agents and repo_config.agents[phase],
+    cwd = repo_config and worktree and vim.fs.joinpath(repo_config.root, worktree) or nil,
   }
 end
 
@@ -172,6 +181,35 @@ function M.build()
 
   M.show_at_cursor()
   vim.notify("BandLeader: " .. chats .. " chat splits ready")
+end
+
+---Load a fixed set of config files into the quickfix list (idempotent).
+function M.load_configs()
+  local home = vim.env.HOME or "~"
+  local configs = {
+    -- neovim
+    vim.fn.expand(home .. "/.config/nvim/init.lua"),
+    vim.fn.expand(home .. "/.config/nvim/lua/"),
+    -- opencode
+    vim.fn.expand(home .. "/.config/opencode/opencode.json"),
+    vim.fn.expand(home .. "/.config/opencode/AGENTS.md"),
+    -- bandleader.nvim
+    vim.fn.expand(vim.fn.getcwd() .. "/lua/bandleader/init.lua"),
+  }
+  -- Keep only files that actually exist
+  local entries = {}
+  for _, f in ipairs(configs) do
+    if vim.loop.fs_stat(f) then
+      entries[#entries + 1] = { filename = f, col = 1, text = f }
+    end
+  end
+  if #entries == 0 then
+    return vim.notify("BandLeader: no config files found", vim.log.levels.WARN)
+  end
+  local winid = vim.api.nvim_get_current_win()
+  vim.fn.setqflist(winid, entries, "r")
+  vim.cmd("copen")
+  vim.notify("BandLeader: loaded " .. #entries .. " config file(s) into quickfix")
 end
 
 return M

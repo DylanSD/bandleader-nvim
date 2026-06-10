@@ -64,6 +64,29 @@ T.test("tree ghost shows session totals + current turn (set_totals + _usage)", f
   T.ok(not txt:find("idle") and not txt:find("busy"), "no status text")
 end)
 
+T.test("render_worktrees ghosts each worktree line: created (branch ⇢ base ↑N) vs not", function()
+  M.state.config = { repos = { ypf = { name = "ypf", root = "/tmp/ypf" } } }
+  M.state.bufnr = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(M.state.bufnr, 0, -1, false, {
+    "---", "bandleader: x", "repos:", "  ypf: ~/ydev/ypf", "---",
+    "ypf", "  yfuds_108", "    plan", "      {{n: x}}", "  not_made",
+  })
+  M._wt_status = {
+    ["/tmp/ypf/yfuds_108"] = { created = true, branch = "yfuds_108", base = "main", ahead = 3 },
+    ["/tmp/ypf/not_made"] = { created = false },
+  }
+  M.render_worktrees()
+  local ns = vim.api.nvim_get_namespaces()["bandleader-worktree"]
+  local by_row = {}
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(M.state.bufnr, ns, 0, -1, { details = true })) do
+    by_row[m[2]] = m[4].virt_text[1][1]
+  end
+  T.ok((by_row[6] or ""):find("✓ yfuds_108 ⇢ main ↑3"), "created feature branch: " .. (by_row[6] or "nil"))
+  T.ok((by_row[9] or ""):find("○ not created"), "missing worktree: " .. (by_row[9] or "nil"))
+  -- the `repos:` frontmatter line (row 4, `  ypf: …`) must NOT be ghosted as a worktree
+  T.is_nil(by_row[3], "frontmatter repos block is skipped")
+end)
+
 T.test("reset_detail clears the header cache so rebuilt buffers re-render headers", function()
   -- Simulate a prior session: header marked written, then a rebuild.
   M._header_cache = { ["a/b/c/d"] = { _header_written = true } }

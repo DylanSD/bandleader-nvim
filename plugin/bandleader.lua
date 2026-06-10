@@ -66,6 +66,14 @@ vim.api.nvim_create_user_command("BandLeaderAttachClear", function()
   bandleader().clear_attachments()
 end, { desc = "Clear the node's queued attachments" })
 
+vim.api.nvim_create_user_command("BandLeaderDeleteSession", function()
+  bandleader().delete_session()
+end, { desc = "Delete the focused node's opencode session (both locally and on the server)" })
+
+vim.api.nvim_create_user_command("BandLeaderPrune", function()
+  bandleader().prune_sessions()
+end, { desc = "Forget orphaned session links (no marker) — keeps opencode's data" })
+
 vim.api.nvim_create_user_command("BandLeaderLog", function()
   require("bandleader.log").open()
 end, { desc = "Open the BandLeader debug log (bandleader://log)" })
@@ -73,3 +81,13 @@ end, { desc = "Open the BandLeader debug log (bandleader://log)" })
 vim.api.nvim_create_user_command("BandLeaderLogClear", function()
   require("bandleader.log").clear()
 end, { desc = "Clear the BandLeader debug log" })
+
+-- ── load config files into quickfix ──────────────────────────────────────────
+
+vim.api.nvim_create_user_command("BandLeaderLoadConfigs", function()
+  require("bandleader").load_configs()
+end, { desc = "Load editor config files into the quickfix list" })
+
+vim.keymap.set("n", "<leader>lcf", function()
+  require("bandleader").load_configs()
+end, { desc = "Load editor config files into quickfix", noremap = true, silent = true })
