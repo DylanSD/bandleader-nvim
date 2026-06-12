@@ -97,9 +97,12 @@ function M.send(msg)
     log.warn("tcp", "not connected")
     return false
   end
-  local ok = pcall(function()
-    _handle:write(vim.json.encode(msg) .. "\n")
+  local ok, err = pcall(function()
+    _handle:write(vim.json.encode(msg) .. "\n", function(write_err)
+      if write_err then log.warn("tcp", "write error: " .. write_err) end
+    end)
   end)
+  if not ok then log.warn("tcp", "write error: " .. tostring(err)) end
   return ok
 end
 
