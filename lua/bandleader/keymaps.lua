@@ -1,0 +1,12 @@
+-- local function bl()
+--   return require("bandleader")
+-- end
+
+-- vim.keymap.set("n", "<leader>bls", function() bl().start() end,
+--   { desc = "BandLeader: start server" })
+-- vim.keymap.set("n", "<leader>blc", function() bl().send_active() end,
+--   { desc = "BandLeader: send to server" })
+-- vim.keymap.set("n", "<leader>blk", function() bl().send_right() end,
+--   { desc = "BandLeader: send right pane" })
+-- vim.keymap.set("n", "<leader>blD", function() bl().shutdown() end,
+--   { desc = "BandLeader: disconnect" })

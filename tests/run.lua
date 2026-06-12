@@ -1,6 +1,4 @@
--- Test entry point. Run with:
---   nvim --headless --noplugin -u NONE --cmd "set rtp+=$PWD" -l tests/run.lua
--- Discovers every tests/*_spec.lua, runs it, and exits non-zero on any failure.
+-- Test entry point. Discovers every tests/*_spec.lua.
 vim.opt.runtimepath:append(vim.fn.getcwd())
 
 local T = require("tests.harness")

@@ -12,18 +12,10 @@ repos:
   usd: ~/usd
 ---
 tickets: https://ouryahoo.atlassian.net/browse/
-- YFUDS-28 :✅
-  - Durable Link Finalization, LINK Webhook
-- YFUDS-195 📥
-  - Prevent historical balance backfill from running multiple times
 - YFUDS-170
-  - Plaid Alerting📅
-- YFUDS-200
-  - Net Worth Performance Improvements📅
-- YFUDS-168
-  - Support update mode📅
-- YFUDS-201
-  - Initial Item State Sync Refactor
+- Support update mode📅
+  - BE
+  - FE
 - YFUDS-169
   - LA Plaid Dashboard
   - Discuss RDS access via admin service
@@ -32,25 +24,8 @@ tickets: https://ouryahoo.atlassian.net/browse/
 - YFUDS-29
   - Review US Institutions Logic
 
-Idea for agent
- - Always on TODO list in the header.
- - the response will also tell neovim what to do,
-   - replace this section for this session
-   - update ghost text etc
- - on write on the left we send the whole thing to the server,
-   - which will parse and take appropriate actions,
-     - create sessions etc
-   - in fact the neovim client shouldn't have to do anything but send the buffers to the server on save right? and then display the results
- - Astar search through the tool to get it done for each todo and show that.
- - I also want the right panel to be the context that is synced in the session,
-   - So changing it client side syncs to server, not part of the context exactly
- - Be able to control the context with some params.... size, etc
- - Own kotlin service that has:
-   - Websocket, send receive different requests all.
-     - get all sessions in one call
-     - stream pipe that we have constant communications, maybe webhook actually
-     - POST query/prompt, can indicate inline, or chat style, pictues included, async
-     - POST reuqest
+good idea: NVIM + AI SQL editor to hit localhost for testing, 
+  kind of want a script I can run to pop the db with a lot of data 
 
 ypf
   yfuds_28_durable_link
@@ -58,9 +33,18 @@ ypf
       {{durable-link: investigating YFUDS-28 durable link design}}
   yfuds_195_idempotent_histbackfill
     plan
+    - Prevent historical balance backfill from running multiple times
+      - potential bug: firstResult.transactionsUpdateStatus should udpate status
+      - historicalUpdateEvent has a guard for check status is HistoricalUpdateComplete
+      - we could add a historiclUpdateInProgress state here: PlaidItemTransactionsSyncUpdateStatus, then handler can check it
+      - PlaidItem, we are calling historicalUpdateEvent twice and in both case the status may not be HistoricalUpdateComplete.
       {{yfuds_195-idem-histback: prevent hist backfill}}
   yfuds_201_initial_sync_refactor
     plan
+      - Initial Item State Sync Refactor
+        - Not null status
+        - Can have multiple optimistic lock versions
+        - see planning doc for entry on this...
       {{initial-sync-redesign: can we track multiple statuses, also expand optimistic locking}}
   scratch
     plan
