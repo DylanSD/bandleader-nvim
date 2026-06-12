@@ -6,12 +6,11 @@ M._request_counter = 0
 vim.filetype.add({ extension = { ccw = "ccw", ccdef = "ccdef" } })
 
 M.opts = {
-  host    = "127.0.0.1",
-  port    = nil,
-  base_url = nil,
-  cwd     = nil,
-  model   = nil,
-  agent   = nil,
+  host  = "127.0.0.1",
+  port  = 4096,
+  cwd   = nil,
+  model = nil,
+  agent = nil,
 }
 
 function M.setup(opts)
@@ -20,16 +19,16 @@ end
 
 -- ── WebSocket ─────────────────────────────────────────────────────────────
 
-function M.connect(base_url, on_message)
-  return require("bandleader.websocket").connect(base_url, on_message)
+function M.connect(host, port)
+  require("bandleader.tcp").connect(host, port, M.route)
 end
 
 function M.disconnect()
-  require("bandleader.websocket").disconnect()
+  require("bandleader.tcp").disconnect()
 end
 
 function M.connected()
-  return require("bandleader.websocket").connected()
+  return require("bandleader.tcp").connected()
 end
 
 function M.send(msg_type, payload)
@@ -41,29 +40,20 @@ function M.send(msg_type, payload)
     requestId = requestId,
     payload   = payload or {},
   }
-  local ok = require("bandleader.websocket").send(msg)
+  local ok = require("bandleader.tcp").send(msg)
   return ok and requestId or nil
 end
 
 -- ── Server ────────────────────────────────────────────────────────────────
 
 function M.start()
-  local ws = require("bandleader.websocket")
-  if ws.connected() or ws.connecting() then return end
-  if M.opts.base_url then
-    require("bandleader.websocket").connect(M.opts.base_url, M.route)
-  else
-    require("bandleader.server").spawn(M.opts)
-  end
+  local tcp = require("bandleader.tcp")
+  if tcp.connected() or tcp.connecting() then return end
+  require("bandleader.server").spawn(M.opts)
 end
 
 function M.shutdown()
   M.disconnect()
-end
-
-function M.set_base_url(url)
-  M.opts.base_url = url
-  M.connect(url, M.route)
 end
 
 -- ── Message routing ───────────────────────────────────────────────────────

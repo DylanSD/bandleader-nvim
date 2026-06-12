@@ -13,9 +13,6 @@ vim.api.nvim_create_user_command("BandLeaderStart", function()
   bl().start()
 end, { desc = "Start server binary or connect to existing" })
 
-vim.api.nvim_create_user_command("BandLeaderConnect", function(o)
-  bl().set_base_url(o.args)
-end, { nargs = "?", desc = "Connect to ws://host:port" })
 
 vim.api.nvim_create_user_command("BandLeaderSend", function(o)
   bl().send_buffer(vim.api.nvim_get_current_buf(), o.args ~= "" and o.args or "CHAT_REQUEST")
