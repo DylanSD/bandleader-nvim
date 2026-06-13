@@ -1,6 +1,6 @@
 local M = {}
 
-M.state = { address = nil, sessionId = nil, pending = {}, sessions = {} }
+M.state = { address = nil, sessionId = nil, pending = {}, sessions = {}, kv = {} }
 M._request_counter = 0
 
 vim.filetype.add({ extension = { ccw = "ccw", ccdef = "ccdef" } })
@@ -91,6 +91,13 @@ end
 function M.open_session(session_id)
   local bufnr = M.state.sessions[session_id]
   if not (bufnr and vim.api.nvim_buf_is_valid(bufnr)) then return end
+  if vim.api.nvim_buf_line_count(bufnr) <= 1
+      and (vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1] or "") == "" then
+    local template = M.state.kv["session/" .. session_id]
+    if template then
+      vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, vim.split(template, "\n", { plain = true }))
+    end
+  end
   require("bandleader.logic.common").show_in_detail(M.state, bufnr)
 end
 

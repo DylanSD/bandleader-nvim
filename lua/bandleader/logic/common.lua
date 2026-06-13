@@ -45,9 +45,9 @@ function M.session_id_at_cursor()
   local col  = vim.api.nvim_win_get_cursor(0)[2] + 1  -- convert to 1-indexed
   local pos  = 1
   while true do
-    local s, e, id = line:find("{{([^}]+)}}", pos)
+    local s, e, id = line:find("{{([^:}]+)[^}]*}}", pos)
     if not s then break end
-    if col >= s and col <= e then return id end
+    if col >= s and col <= e then return id:match("^%s*(.-)%s*$") end
     pos = e + 1
   end
   return nil

@@ -12,11 +12,10 @@ function M.route(state, send_fn, msg)
   elseif t == "DESTRUCTIVE_CONFIRM" then M.handle_destructive_confirm(send_fn, msg)
   elseif t == "ERROR"               then log.error("server", (msg.payload or {}).message or "unknown")
   end
-  M.update_sessions(state, msg)
-  M.execute_actions(msg.actions or {})
+  M.execute_actions(msg.actions or {}, state)
 end
 
-function M.execute_actions(actions)
+function M.execute_actions(actions, state)
   for _, action in ipairs(actions) do
     local t = action.type
     local bufnr = action.bufnr
@@ -44,24 +43,21 @@ function M.execute_actions(actions)
           break
         end
       end
+    elseif t == "STORE" then
+      if state and action.key and action.key ~= "" then
+        state.kv[action.key] = action.value
+        local sid = action.key:match("^session/(.+)$")
+        if sid and not state.sessions[sid] then
+          local common = require("bandleader.logic.common")
+          state.sessions[sid] = common.make_buf({
+            address  = "session/" .. sid,
+            filetype = "markdown",
+            buftype  = "nofile",
+          })
+        end
+      end
     else
       log.warn("actions", "unknown action type: " .. tostring(t))
-    end
-  end
-end
-
-function M.update_sessions(state, msg)
-  local sessions = (msg.payload or {}).sessions
-  if not sessions then return end
-  local common = require("bandleader.logic.common")
-  for _, sess in ipairs(sessions) do
-    local sid = type(sess) == "table" and (sess.sessionId or sess.id) or sess
-    if sid and not state.sessions[sid] then
-      state.sessions[sid] = common.make_buf({
-        address  = "session/" .. sid,
-        filetype = "markdown",
-        buftype  = "nofile",
-      })
     end
   end
 end

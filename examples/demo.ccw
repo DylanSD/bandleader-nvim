@@ -2,7 +2,7 @@
 bandleader: Demo bandleader
 repos:
   ypf: ~/ydev/ypf
-  ypc: ~/ydev/ypc
+  yfc: ~/ydev/ypc
   yfwebservices: ~/ydev/yfwebservices
   yfinancemicroservices: ~/ydev/yfinancemicroservices
   nimbus: ~/ydev/nimbus
@@ -34,9 +34,9 @@ ypf
   yfuds_195_idempotent_histbackfill
     plan
     - Prevent historical balance backfill from running multiple times
-      - potential bug: firstResult.transactionsUpdateStatus should udpate status
-      - historicalUpdateEvent has a guard for check status is HistoricalUpdateComplete
-      - we could add a historiclUpdateInProgress state here: PlaidItemTransactionsSyncUpdateStatus, then handler can check it
+      - Potential bug: firstResult.transactionsUpdateStatus should udpate status
+      - HistoricalUpdateEvent has a guard for check status is HistoricalUpdateComplete
+      - We could add a historiclUpdateInProgress state here: PlaidItemTransactionsSyncUpdateStatus, then handler can check it
       - PlaidItem, we are calling historicalUpdateEvent twice and in both case the status may not be HistoricalUpdateComplete.
       {{yfuds_195-idem-histback: prevent hist backfill}}
   yfuds_201_initial_sync_refactor
