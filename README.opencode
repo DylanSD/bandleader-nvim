@@ -1,0 +1,3 @@
+# bandleader.nvim
+
+Neovim plugin for orchestrating LLM-assisted coding across multiple git worktrees/repos from a single buffer, acting as a conductor system for AI coding workflows.
