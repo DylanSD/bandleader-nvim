@@ -46,6 +46,7 @@ vim.api.nvim_create_autocmd("CursorMoved", {
   callback = function()
     local sid = require("bandleader.logic.common").session_id_at_cursor()
     if sid then
+      require("bandleader.log").info("cursor", "tag=" .. sid .. " sessions=" .. vim.inspect(vim.tbl_keys(bl().state.sessions)))
       bl().open_session(sid)
     end
   end,

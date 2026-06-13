@@ -89,7 +89,9 @@ end
 -- ── Session helpers ───────────────────────────────────────────────────────
 
 function M.open_session(session_id)
+  local log = require("bandleader.log")
   local bufnr = M.state.sessions[session_id]
+  log.info("open_session", "sid=" .. session_id .. " bufnr=" .. tostring(bufnr) .. " valid=" .. tostring(bufnr ~= nil and vim.api.nvim_buf_is_valid(bufnr)))
   if not (bufnr and vim.api.nvim_buf_is_valid(bufnr)) then return end
   if vim.api.nvim_buf_line_count(bufnr) <= 1
       and (vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1] or "") == "" then
