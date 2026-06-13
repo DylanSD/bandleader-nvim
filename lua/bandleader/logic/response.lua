@@ -50,9 +50,8 @@ function M.execute_actions(actions, state)
         if sid and not state.sessions[sid] then
           local common = require("bandleader.logic.common")
           state.sessions[sid] = common.make_buf({
-            address  = "session/" .. sid,
+            address  = sid,
             filetype = "markdown",
-            buftype  = "nofile",
           })
         end
       end

@@ -1,25 +1,50 @@
 local M = {}
 
--- opts: { address?: string, filetype?: string, buftype?: string }
--- If address is given, the buffer is named "bandleader://<address>".
+local function sessions_dir()
+  return require("bandleader").opts.sessions_dir
+end
+
+local function ensure_sessions_dir()
+  local dir = sessions_dir()
+  if not vim.uv.fs_stat(dir) then
+    vim.fn.mkdir(dir, "p")
+  end
+end
+
+-- opts: { address?: string, filetype?: string }
+-- If address is given, the buffer is backed by a file at sessions_dir/<address>.md
 function M.make_buf(opts)
   opts = opts or {}
   if opts.address then
-    local id = vim.fn.bufnr("bandleader://" .. opts.address)
+    ensure_sessions_dir()
+    local filename = sessions_dir() .. "/" .. opts.address .. ".md"
+    local id = vim.fn.bufnr(filename)
     if id ~= -1 and vim.api.nvim_buf_is_valid(id) then return id end
+    local buf = vim.api.nvim_create_buf(false, false)
+    vim.bo[buf].buftype   = ""
+    vim.bo[buf].bufhidden = "hide"
+    vim.bo[buf].swapfile  = false
+    if opts.filetype then vim.bo[buf].filetype = opts.filetype end
+    vim.api.nvim_buf_set_name(buf, filename)
+    if vim.fn.filereadable(filename) == 1 then
+      vim.fn.bufload(buf)
+    else
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "" })
+    end
+    return buf
   end
   local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype  = opts.buftype  or "acwrite"
-  vim.bo[buf].bufhidden = "hide"
+  vim.bo[buf].buftype  = ""
   vim.bo[buf].swapfile = false
   if opts.filetype then vim.bo[buf].filetype = opts.filetype end
-  if opts.address  then vim.api.nvim_buf_set_name(buf, "bandleader://" .. opts.address) end
   return buf
 end
 
 function M.buf_for(address)
   if not address then return nil end
-  local id = vim.fn.bufnr("bandleader://" .. address)
+  ensure_sessions_dir()
+  local filename = sessions_dir() .. "/" .. address .. ".md"
+  local id = vim.fn.bufnr(filename)
   if id ~= -1 and vim.api.nvim_buf_is_valid(id) then return id end
   return nil
 end

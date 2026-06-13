@@ -41,6 +41,14 @@ vim.api.nvim_create_autocmd("BufWritePost", {
   desc = "Send .ccw buffer to BandLeader server on save",
 })
 
+vim.api.nvim_create_autocmd("BufWritePost", {
+  pattern = "*/bandleader/chats/sessions/*",
+  callback = function(ev)
+    bl().send_buffer(ev.buf, "CHAT_REQUEST")
+  end,
+  desc = "Send bandleader session buffer to server on save",
+})
+
 vim.api.nvim_create_autocmd("CursorMoved", {
   pattern = "*.ccw",
   callback = function()

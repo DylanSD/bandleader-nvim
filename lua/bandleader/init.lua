@@ -6,11 +6,12 @@ M._request_counter = 0
 vim.filetype.add({ extension = { ccw = "ccw", ccdef = "ccdef" } })
 
 M.opts = {
-  host  = "127.0.0.1",
-  port  = 4096,
-  cwd   = nil,
-  model = nil,
-  agent = nil,
+  host         = "127.0.0.1",
+  port         = 4096,
+  cwd          = nil,
+  model        = nil,
+  agent        = nil,
+  sessions_dir = vim.fn.expand("~/.config/bandleader/chats/sessions"),
 }
 
 function M.setup(opts)
