@@ -26,25 +26,28 @@ tickets: https://ouryahoo.atlassian.net/browse/
 
 good idea: NVIM + AI SQL editor to hit localhost for testing, 
   kind of want a script I can run to pop the db with a lot of data 
+TechEx:
+  - Prepare for this Thursday
 
 ypf
   yfuds_28_durable_link
     plan
+      Add LINK webhook
+      How does the UI Poll?  
       {{durable-link: investigating YFUDS-28 durable link design}}
   yfuds_195_idempotent_histbackfill
     plan
     - Prevent historical balance backfill from running multiple times
       - Potential bug: firstResult.transactionsUpdateStatus should udpate status
-      - HistoricalUpdateEvent has a guard for check status is HistoricalUpdateComplete
-      - We could add a historiclUpdateInProgress state here: PlaidItemTransactionsSyncUpdateStatus, then handler can check it
+      - Recreate the problem
       - PlaidItem, we are calling historicalUpdateEvent twice and in both case the status may not be HistoricalUpdateComplete.
       {{yfuds_195-idem-histback: prevent hist backfill}}
   yfuds_201_initial_sync_refactor
     plan
       - Initial Item State Sync Refactor
-        - Not null status
-        - Can have multiple optimistic lock versions
-        - see planning doc for entry on this...
+        - initialItemSync saves accounts/Get balances
+        - Fires off events for webhooks to process trx and holdings
+        - have multiple optimistic lock versions
       {{initial-sync-redesign: can we track multiple statuses, also expand optimistic locking}}
   scratch
     plan

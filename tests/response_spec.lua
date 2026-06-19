@@ -62,20 +62,20 @@ T.test("REPLACE_BUFFER is a no-op for invalid bufnr", function()
   response.execute_actions({ { type = "REPLACE_BUFFER", bufnr = 99999, content = "x" } }, state)
 end)
 
--- ── APPEND_TEXT ───────────────────────────────────────────────────────────────
+-- ── APPEND_BUFFER ───────────────────────────────────────────────────────────────
 
-T.test("APPEND_TEXT concatenates onto last line", function()
+T.test("APPEND_BUFFER concatenates onto last line", function()
   local state = make_state()
   local buf = make_buf({ "hello" })
-  response.execute_actions({ { type = "APPEND_TEXT", bufnr = buf, content = " world" } }, state)
+  response.execute_actions({ { type = "APPEND_BUFFER", bufnr = buf, content = " world" } }, state)
   T.eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false), { "hello world" })
   vim.api.nvim_buf_delete(buf, { force = true })
 end)
 
-T.test("APPEND_TEXT with newline in content splits into lines", function()
+T.test("APPEND_BUFFER with newline in content splits into lines", function()
   local state = make_state()
   local buf = make_buf({ "start" })
-  response.execute_actions({ { type = "APPEND_TEXT", bufnr = buf, content = "\nnext line" } }, state)
+  response.execute_actions({ { type = "APPEND_BUFFER", bufnr = buf, content = "\nnext line" } }, state)
   T.eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false), { "start", "next line" })
   vim.api.nvim_buf_delete(buf, { force = true })
 end)

@@ -24,7 +24,7 @@ function M.execute_actions(actions, state)
         local lines = vim.split(action.content or "", "\n", { plain = true })
         vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
       end
-    elseif t == "APPEND_TEXT" then
+    elseif t == "APPEND_BUFFER" then
       if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
         local last = vim.api.nvim_buf_line_count(bufnr)
         local cur = vim.api.nvim_buf_get_lines(bufnr, last - 1, last, false)[1] or ""
