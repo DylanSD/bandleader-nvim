@@ -6,11 +6,13 @@ function M.route(state, send_fn, msg)
   local t = msg.type or ""
   log.info("recv", t .. (msg.requestId and (" [" .. msg.requestId .. "]") or ""))
   if     t == "SESSION_READY"       then M.handle_session_ready(state, msg)
-  elseif t == "LLM_ERROR"           then log.error("llm", (msg.payload or {}).error or "unknown")
+  elseif t == "LLM_COMPLETE"        then M.handle_llm_complete(state, msg)
+  elseif t == "LLM_ERROR"           then M.handle_terminal_error(state, msg, "llm")
+  elseif t == "ERROR"               then M.handle_terminal_error(state, msg, "server")
   elseif t == "AGENT_STATUS"        then M.handle_agent_status(msg)
+  elseif t == "CONTEXT_UPDATE"      then M.handle_context_update(msg)
   elseif t == "QUESTION"            then M.handle_question(send_fn, msg)
   elseif t == "DESTRUCTIVE_CONFIRM" then M.handle_destructive_confirm(send_fn, msg)
-  elseif t == "ERROR"               then log.error("server", (msg.payload or {}).message or "unknown")
   end
   M.execute_actions(msg.actions or {}, state)
 end
@@ -65,6 +67,26 @@ function M.handle_session_ready(state, msg)
   local p = msg.payload or {}
   state.sessionId = p.sessionId
   log.notify("session", "connected (session " .. (state.sessionId or "?") .. ")")
+end
+
+-- Terminal frame. Buffer is rendered by ACTION frames (emit_buffer), not here;
+-- fullResponse is just the completion signal. ponytail: clear pending, don't touch buffer.
+function M.handle_llm_complete(state, msg)
+  if state and state.pending then state.pending[msg.requestId] = nil end
+  log.info("llm", "complete")
+end
+
+-- LLM_ERROR and ERROR both carry LlmErrorPayload { error }.
+function M.handle_terminal_error(state, msg, src)
+  if state and state.pending then state.pending[msg.requestId] = nil end
+  log.error(src, (msg.payload or {}).error or "unknown")
+end
+
+function M.handle_context_update(msg)
+  local p = msg.payload or {}
+  for _, key in ipairs(p.changed or {}) do
+    log.info("context", key .. ": " .. tostring(p[key]))
+  end
 end
 
 function M.handle_agent_status(msg)
