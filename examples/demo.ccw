@@ -19,22 +19,16 @@ tickets: https://ouryahoo.atlassian.net/browse/
 - YFUDS-169
   - LA Plaid Dashboard
   - Discuss RDS access via admin service
-- YFUDS-199
-  - Support emoji/unicode for account names
-- YFUDS-29
-  - Review US Institutions Logic
 
 good idea: NVIM + AI SQL editor to hit localhost for testing, 
   kind of want a script I can run to pop the db with a lot of data 
-TechEx:
-  - Prepare for this Thursday
 
 ypf
   yfuds_28_durable_link
     plan
       Add LINK webhook
       How does the UI Poll?  
-      {{durable-link: investigating YFUDS-28 durable link design}}
+      {{durable-link}}
   yfuds_195_idempotent_histbackfill
     plan
     - Prevent historical balance backfill from running multiple times

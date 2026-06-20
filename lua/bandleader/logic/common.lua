@@ -40,6 +40,22 @@ function M.make_buf(opts)
   return buf
 end
 
+-- Name of the last open section in a CCW buffer, or nil. `--- name ---` opens a
+-- named section; a bare `---` toggles it closed. Used to gate CHAT_REQUEST: only
+-- send when the buffer ends on a pending `--- user ---` turn.
+function M.last_section(lines)
+  local name = nil
+  for _, line in ipairs(lines) do
+    local n = line:match("^%-%-%-%s+(%S+)%s+%-%-%-%s*$")
+    if n then
+      name = n
+    elseif line:match("^%-%-%-%s*$") then
+      name = nil
+    end
+  end
+  return name
+end
+
 function M.buf_for(address)
   if not address then return nil end
   ensure_sessions_dir()

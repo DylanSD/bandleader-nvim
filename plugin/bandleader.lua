@@ -44,19 +44,31 @@ vim.api.nvim_create_autocmd("BufWritePost", {
 vim.api.nvim_create_autocmd("BufWritePost", {
   pattern = "*/bandleader/chats/sessions/*",
   callback = function(ev)
-    bl().send_buffer(ev.buf, "CHAT_REQUEST")
+    local lines = vim.api.nvim_buf_get_lines(ev.buf, 0, -1, false)
+    if require("bandleader.logic.common").last_section(lines) == "user" then
+      bl().send_buffer(ev.buf, "CHAT_REQUEST")
+    end
   end,
-  desc = "Send bandleader session buffer to server on save",
+  desc = "Send session buffer on save, only when it ends on a --- user --- turn",
 })
+
+-- Debounce CursorMoved: coalesce rapid moves into a single open after the cursor
+-- settles, and skip if it's still on the same tag. Single-threaded event loop, so
+-- a plain timer + last-sid guard is all the synchronization there is to do.
+local _cursor_timer = (vim.uv or vim.loop).new_timer()
+local _last_sid = nil
 
 vim.api.nvim_create_autocmd("CursorMoved", {
   pattern = "*.ccw",
   callback = function()
-    local sid = require("bandleader.logic.common").session_id_at_cursor()
-    if sid then
-      require("bandleader.log").info("cursor", "tag=" .. sid .. " sessions=" .. vim.inspect(vim.tbl_keys(bl().state.sessions)))
+    _cursor_timer:stop()
+    _cursor_timer:start(80, 0, vim.schedule_wrap(function()
+      local sid = require("bandleader.logic.common").session_id_at_cursor()
+      if not sid or sid == _last_sid then return end
+      _last_sid = sid
+      require("bandleader.log").info("cursor", "tag=" .. sid)
       bl().open_session(sid)
-    end
+    end))
   end,
   desc = "Open session buffer when cursor lands on {{sessionId}}",
 })
